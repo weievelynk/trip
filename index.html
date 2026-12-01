@@ -155,6 +155,13 @@ textarea.export{width:100%;min-height:180px;border:1px solid var(--line);border-
 .badge.admin{background:#fff4e0;color:#8a5a00}
 .trip-card{font:inherit;color:inherit;cursor:pointer}
 @media (prefers-color-scheme: dark){.offline,.badge.admin{background:#3a2e14;color:#f0c674}.badge.view{background:#333;color:#aaa}}
+
+.pen{font-size:14px;opacity:.55}
+.daypick{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0 12px}
+.dp{display:flex;align-items:center;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font-size:14px}
+.dp input{width:auto;margin:0}
+.dp.cur{border-color:var(--accent);color:var(--accent)}
+.seg button{white-space:nowrap}
 </style>
 <script src="config.js"></script>
 </head>
@@ -171,7 +178,7 @@ var INFO_SECTIONS = ['住宿','航班','緊急聯絡','提醒','其他'];
 var TYPE_LABEL = { trip:'旅程設定', items:'行程', daynotes:'每日注意', todos:'待辦', info:'資訊', expenses:'花費' };
 var FIELD_LABEL = { day:'第幾天', order:'順序', type:'類型', time:'時間', title:'名稱', transport:'交通方式', duration:'車程',
   cost:'參考費用', currency:'幣別', category:'類別', mapq:'地圖搜尋', note:'備註', text:'內容', done:'完成', kind:'類型', due:'期限',
-  section:'分類', content:'內容', amount:'金額', name:'名稱', start:'出發日', days:'天數', people:'人數', home:'本國幣別', rates:'匯率' };
+  section:'分類', content:'內容', amount:'金額', per:'金額算法', name:'名稱', start:'出發日', days:'天數', people:'人數', home:'本國幣別', rates:'匯率' };
 var ROLE_LABEL = { edit:'可編輯', view:'只能看', admin:'管理' };
 
 /* ===== 本機儲存（每個瀏覽器／主畫面 App 各自一份） ===== */
@@ -273,8 +280,23 @@ function effType(it){
   return '地點';
 }
 function placeName(it){ return String(it.title || '').replace(/^\s*→\s*/, ''); }
-function mapQuery(it){ return it.mapq || placeName(it).replace(/（[^）]*）|\([^)]*\)/g, '').trim(); }
+function isUrl(q){ return /^https?:\/\//i.test(String(q || '').trim()); }
+function parseMapsUrl(u){
+  var m = /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/.exec(u) || /@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(u);
+  if (m) return m[1] + ',' + m[2];
+  m = /\/maps\/place\/([^\/@?]+)/.exec(u);
+  if (m) { try { return decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch(e){ return ''; } }
+  m = /[?&](?:q|query|destination)=([^&#]+)/.exec(u);
+  if (m) { try { return decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch(e){ return ''; } }
+  return '';
+}
+function mapQuery(it){
+  var q = String(it.mapq || '').trim();
+  if (isUrl(q)) q = parseMapsUrl(q);
+  return q || placeName(it).replace(/（[^）]*）|\([^)]*\)/g, '').trim();
+}
 function mapsSearch(q){ return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q); }
+function mapOpen(it){ var q = String(it.mapq || '').trim(); return isUrl(q) ? q : mapsSearch(mapQuery(it)); }
 function mapsDir(list, mode){
   var u = 'https://www.google.com/maps/dir/?api=1&origin=' + encodeURIComponent(list[0]) + '&destination=' + encodeURIComponent(list[list.length - 1]);
   var mid = list.slice(1, -1).slice(0, 9);
@@ -315,10 +337,22 @@ function toHome(trip, amount, cur){
   return r[c] === undefined ? null : num(amount) * r[c];
 }
 function people(trip){ return Math.max(1, num(trip.people) || 1); }
+function expTotal(trip, e){
+  var v = toHome(trip, e.amount, e.currency);
+  if (v === null) return null;
+  return e.per === '每人' ? v * people(trip) : v;
+}
+function amountText(trip, e){
+  var cur = ' ' + (e.currency || trip.home || 'TWD'), n = people(trip), a = num(e.amount);
+  if (e.amount === '' || e.amount === null || e.amount === undefined) return '尚未填金額';
+  if (e.per === '每人') return '每人 ' + fmt2(a) + cur + ' × ' + n + ' 人';
+  return fmt2(a) + cur + (n > 1 ? '（' + n + ' 人合計，每人 ' + fmt2(a / n) + '）' : '');
+}
 function spent(trip){
   var by = {}, byDay = {}, total = 0, unknown = [];
   rowsOf('expenses', trip.id).forEach(function(e){
-    var v = toHome(trip, e.amount, e.currency);
+    if (e.amount === '' || e.amount === null) return;
+    var v = expTotal(trip, e);
     if (v === null) { unknown.push(e.currency); return; }
     var c = e.category || '其他'; by[c] = (by[c] || 0) + v;
     var d = num(e.day); byDay[d] = (byDay[d] || 0) + v; total += v;
@@ -392,7 +426,7 @@ function loadHome(silent){
   if (!silent && !S.home) showLoading();
   if (!apiUrl()) { S.home = []; render(); return Promise.resolve(); }
   return call('listTrips', { keys:S.keys.map(function(k){ return { tripId:k.tripId, code:k.code }; }) }).then(function(res){
-    S.home = res.trips; S.homeAdmin = !!res.admin; S.offline = false;
+    S.home = res.trips; S.homeAdmin = !!res.admin; S.offline = false; S.templates = res.templates || [];
     if (res.invalid && res.invalid.length && !res.admin) {
       res.invalid.forEach(removeKey);
       toast(res.invalid.length + ' 趟旅程的密碼已經改了，已從列表移除', 4000);
@@ -462,17 +496,17 @@ function renderHome(app){
     add(w, h('div', { class:'empty' }, h('p', { text:'還沒有設定資料網址。' }), h('button', { class:'primary', onclick:settingsDialog, text:'前往設定' })));
     add(app, w); return;
   }
-  var list = trips().slice().sort(function(a,b){ return String(b.start).localeCompare(String(a.start)); });
+  var list = trips().slice().sort(function(a,b){ return (a.template ? 1 : 0) - (b.template ? 1 : 0) || String(b.start).localeCompare(String(a.start)); });
   if (!list.length) add(w, h('div', { class:'empty' }, h('p', { text:'這台裝置還沒有旅程。' }),
     h('p', { class:'small', text:'輸入朋友給你的密碼加入旅程，或用「建立碼」新增一趟自己的旅程。' })));
   list.forEach(function(t){
     add(w, h('button', { class:'card trip-card', onclick:function(){ S.tab = 'plan'; openTrip(t.id); } },
       h('div', { style:'display:flex;justify-content:space-between;gap:8px;align-items:flex-start' },
-        h('h2', { text:t.name || '（未命名）' }), h('span', { class:'badge ' + t.role, text:ROLE_LABEL[t.role] || '' })),
+        h('h2', { text:t.name || '（未命名）' }), h('span', { class:'badge ' + (t.template ? 'admin' : t.role), text:t.template ? '公版' : (ROLE_LABEL[t.role] || '') })),
       h('div', { class:'meta', text:[tripRange(t), t.days ? t.days + ' 天' : '', t.people ? t.people + ' 人' : ''].filter(String).join('・') }),
       t.note ? h('div', { class:'meta', text:t.note }) : null,
-      h('div', { class:'total', text:t.spent ? ('已花費 ' + (t.home || 'TWD') + ' ' + fmt(t.spent)) : '還沒有記錄花費' }),
-      t.role === 'admin' && !t.hasEditCode ? h('div', { class:'small', style:'color:var(--warn);margin-top:4px', text:'還沒設定編輯碼：打開後按「⋯ → 修改密碼」' }) : null));
+      t.template ? h('div', { class:'small', style:'margin-top:6px', text:'新增旅程時可以選它開始' }) : h('div', { class:'total', text:t.spent ? ('已花費 ' + (t.home || 'TWD') + ' ' + fmt(t.spent)) : '還沒有記錄花費' }),
+      t.role === 'admin' && !t.hasEditCode && !t.template ? h('div', { class:'small', style:'color:var(--warn);margin-top:4px', text:'還沒設定編輯碼：打開後按「⋯ → 修改密碼」' }) : null));
   });
   if (!S.offline) {
     add(w, h('div', { class:'two', style:'margin-top:8px' },
@@ -486,11 +520,13 @@ function renderTrip(app){
   var t = curTrip();
   var top = topBar(
     h('button', { class:'icon-btn', title:'回首頁', onclick:function(){ S.view = 'home'; render(); window.scrollTo(0,0); loadHome(true); }, text:'←' }),
-    t.name || '（未命名）', [tripRange(t), t.days ? t.days + ' 天' : '', t.people ? t.people + ' 人' : ''].filter(String).join('・'),
+    canEdit() ? h('span', { class:'clickable', title:'修改旅程名稱', onclick:function(){ renameTrip(t); } }, t.name || '（未命名）', h('span', { class:'pen', text:' ✏️' })) : (t.name || '（未命名）'),
+    [tripRange(t), t.days ? t.days + ' 天' : '', t.people ? t.people + ' 人' : ''].filter(String).join('・'),
     h('button', { class:'icon-btn', title:'更多', onclick:function(){ tripMenu(t); }, text:'⋯' }));
   add(app, top);
   var w = h('div', { class:'wrap' });
   banners(w);
+  if (t.template) add(w, h('div', { class:'viewer', text:'📋 這是公版：新增旅程時選它，就會帶入這裡的行程、待辦、資訊和花費項目。在這裡修改只影響之後新建的旅程。' }));
   if (S.tab === 'plan') renderPlan(t, w, top);
   else if (S.tab === 'spend') renderSpend(t, w);
   else if (S.tab === 'todo') renderTodo(t, w);
@@ -570,7 +606,7 @@ function costText(t, it){
 }
 function placeCard(t, it, pos){
   var meta = [];
-  meta.push(h('a', { href:mapsSearch(mapQuery(it)), target:'_blank', rel:'noopener', onclick:function(e){ e.stopPropagation(); }, text:'📍 地圖' }));
+  meta.push(h('a', { href:mapOpen(it), target:'_blank', rel:'noopener', onclick:function(e){ e.stopPropagation(); }, text:'📍 地圖' }));
   if (it.transport && !it.type) meta.push(h('span', { text:transIcon(it.transport) + ' ' + it.transport + (it.duration ? '・' + it.duration : '') }));
   var c = costText(t, it); if (c) meta.push(h('span', { text:'💶 ' + c }));
   return h('div', { class:'card item' + (canEdit() ? ' clickable' : ''), onclick:canEdit() ? function(){ editItem(t, it); } : null },
@@ -699,11 +735,11 @@ function renderSpend(t, w){
     add(w, h('div', { class:'sec-title' }, h('span', { text:dayLabel(t, d) }), h('span', { text:home + ' ' + fmt(sp.byDay[d] || 0) })));
     var list = h('div', { class:'card' });
     rows.filter(function(e){ return num(e.day) === d; }).forEach(function(e){
-      var v = toHome(t, e.amount, e.currency);
+      var v = expTotal(t, e), blank = e.amount === '' || e.amount === null;
       add(list, h('div', { class:'row' + (canEdit() ? ' clickable' : ''), onclick:canEdit() ? function(){ editExpense(t, e); } : null },
         h('div', { class:'grow' }, h('div', { text:e.title || '（未命名）' }),
-          h('div', { class:'small', text:[e.category, fmt2(num(e.amount)) + ' ' + (e.currency || home), e.note].filter(String).join('・') })),
-        h('div', { class:'r', text:v === null ? '?' : fmt(v) })));
+          h('div', { class:'small', text:[e.category, amountText(t, e), e.note].filter(String).join('・') })),
+        h('div', { class:'r' + (blank ? ' small' : ''), text:blank ? '未填' : (v === null ? '?' : fmt(v)) })));
     });
     add(w, list);
   });
@@ -809,7 +845,7 @@ function editItem(t, it){
   var f = {
     day: sel(it.day || 1, dayOpts), time: inp(it.time, 'text', { placeholder:'例：09:30、上午' }),
     title: inp(type === '地點' ? placeName(it) : it.title, 'text'),
-    mapq: inp(it.mapq, 'text', { placeholder:'例：Dolac Market, Zagreb（留空就用名稱）' }),
+    mapq: inp(it.mapq, 'text', { placeholder:'例：https://maps.app.goo.gl/… 或 Dolac Market, Zagreb', autocapitalize:'off', spellcheck:'false' }),
     transport: inp(it.transport, 'text', { placeholder:'例：步行、巴士、火車、飛機' }), duration: inp(it.duration, 'text', { placeholder:'例：約15分、約2h' }),
     cost: inp(it.cost, 'number', { inputmode:'decimal', step:'any' }), currency: curSelect(t, it.currency),
     category: sel(it.category || '', [['','（不分類）']].concat(CATS)), note: h('textarea', { value:it.note || '' })
@@ -823,7 +859,8 @@ function editItem(t, it){
     add(body, h('div', { class:'two' }, field('第幾天', f.day), field(type === '交通' ? '出發時間' : '時間', f.time)));
     if (type === '地點') {
       add(body, field('地點名稱', f.title));
-      add(body, field('地圖搜尋（英文或當地名稱，讓 Google 地圖找得準）', f.mapq));
+      add(body, field('Google 地圖位置（可貼連結、地址或英文名稱）', f.mapq));
+      add(body, h('p', { class:'small', style:'margin:-6px 0 10px', text:'最準的方法：在 Google 地圖 App 打開這個地點 → 分享 → 複製連結，貼到這裡。只填中文名稱時，Google 有時會找錯或找不到。' }));
     } else {
       add(body, h('div', { class:'two' }, field('交通方式', f.transport), field('車程', f.duration)));
       add(body, field('路線說明（可不填，例：Zagreb → 十六湖）', f.title));
@@ -834,6 +871,7 @@ function editItem(t, it){
   draw();
   modal(isNew ? '新增' : '編輯', h('div', null, seg, body), function(close){ return [
     isNew ? null : delBtn(placeName(it) || it.transport, close, function(){ mutate('remove', { key:'items', id:it.id }); }),
+    isNew ? null : h('button', { class:'ghost', onclick:function(){ close(); copyItemDialog(t, it); }, text:'複製到…' }),
     h('span', { class:'sp' }), h('button', { class:'ghost', onclick:close, text:'取消' }),
     h('button', { class:'primary', onclick:function(){
       if (type === '地點' && !f.title.value.trim()) { toast('請填地點名稱'); return; }
@@ -870,17 +908,34 @@ function editExpense(t, e){
   var f = { day: sel(e.day !== undefined && e.day !== '' ? e.day : todayDay(t), dayOpts), title: inp(e.title, 'text', { placeholder:'例：十六湖門票、晚餐' }),
     amount: inp(e.amount, 'number', { inputmode:'decimal', step:'any' }), currency: curSelect(t, e.currency || (Object.keys(rates(t))[1] || t.home)),
     category: sel(e.category || '餐飲', CATS), note: inp(e.note) };
+  var per = e.per === '每人' ? '每人' : '合計', n = people(t), home = t.home || 'TWD';
   var preview = h('div', { class:'small', style:'margin:-4px 0 10px' });
-  function pv(){ var v = toHome(t, f.amount.value, f.currency.value); preview.textContent = f.amount.value === '' ? '' : ('約 ' + (t.home || 'TWD') + ' ' + (v === null ? '?（沒有這個幣別的匯率）' : fmt(v))); }
+  var seg = h('div', { class:'seg' }), amtLabel = h('span');
+  function pv(){
+    amtLabel.textContent = per === '每人' ? '金額（1 人份）' : '金額（' + n + ' 人合計）';
+    if (f.amount.value === '') { preview.textContent = ''; return; }
+    var v = toHome(t, f.amount.value, f.currency.value);
+    if (v === null) { preview.textContent = '沒有這個幣別的匯率，請先到旅程設定加上'; return; }
+    var total = per === '每人' ? v * n : v;
+    preview.textContent = '合計約 ' + home + ' ' + fmt(total) + '・每人約 ' + home + ' ' + fmt(total / n);
+  }
+  function drawSeg(){
+    seg.textContent = '';
+    [['合計', n + ' 人合計'], ['每人', '1 人份（自動 × ' + n + ' 人）']].forEach(function(x){
+      add(seg, h('button', { class:per === x[0] ? 'on' : '', type:'button', onclick:function(){ per = x[0]; drawSeg(); pv(); }, text:x[1] }));
+    });
+  }
+  drawSeg();
   f.amount.addEventListener('input', pv); f.currency.addEventListener('change', pv); pv();
+  var amtField = h('label', { class:'field' }, amtLabel, f.amount);
   modal(isNew ? '記一筆花費' : '編輯花費', h('div', null, field('項目', f.title), h('div', { class:'two' }, field('日期', f.day), field('類別', f.category)),
-    h('div', { class:'two' }, field('金額（全部人合計）', f.amount), field('幣別', f.currency)), preview, field('備註', f.note)), function(close){ return [
+    n > 1 ? seg : null, h('div', { class:'two' }, amtField, field('幣別', f.currency)), preview, field('備註', f.note)), function(close){ return [
     isNew ? null : delBtn(e.title, close, function(){ mutate('remove', { key:'expenses', id:e.id }); }),
     h('span', { class:'sp' }), h('button', { class:'ghost', onclick:close, text:'取消' }),
     h('button', { class:'primary', onclick:function(){
-      if (!f.title.value.trim() || f.amount.value === '') { toast('請填項目和金額'); return; }
-      close(); mutate('save', { key:'expenses', rec:{ id:e.id || '', day:num(f.day.value), title:f.title.value.trim(), amount:num(f.amount.value),
-        currency:f.currency.value, category:f.category.value, note:f.note.value.trim() } });
+      if (!f.title.value.trim()) { toast('請填項目'); return; }
+      close(); mutate('save', { key:'expenses', rec:{ id:e.id || '', day:num(f.day.value), title:f.title.value.trim(), amount:f.amount.value === '' ? '' : num(f.amount.value),
+        currency:f.currency.value, per:per, category:f.category.value, note:f.note.value.trim() } });
     }, text:'儲存' }) ]; });
 }
 
@@ -924,6 +979,47 @@ function tripRec(f){
   return { name:f.name.value.trim(), start:f.start.value, days:Math.max(1, num(f.days.value) || 1), people:Math.max(1, num(f.people.value) || 1),
     home:(f.home.value.trim() || 'TWD').toUpperCase(), rates:f.rates.value.trim(), note:f.note.value.trim() };
 }
+function renameTrip(t){
+  var name = inp(t.name, 'text');
+  modal('修改旅程名稱', field('旅程名稱', name), function(close){ return [
+    h('span', { class:'sp' }), h('button', { class:'ghost', onclick:close, text:'取消' }),
+    h('button', { class:'primary', onclick:function(){
+      if (!name.value.trim()) { toast('請填旅程名稱'); return; }
+      close(); mutate('save', { key:'trips', rec:{ name:name.value.trim() } });
+    }, text:'儲存' }) ]; });
+}
+
+/* 把一個地點／交通複製到好幾天（例如連住同一間飯店） */
+function copyItemDialog(t, it){
+  var days = Math.max(1, num(t.days)), boxes = [];
+  var grid = h('div', { class:'daypick' });
+  for (var d = 1; d <= days; d++) (function(day){
+    var cb = h('input', { type:'checkbox', value:String(day) });
+    boxes.push(cb);
+    add(grid, h('label', { class:'dp' + (day === num(it.day) ? ' cur' : '') }, cb, h('span', { text:dayLabel(t, day, true) })));
+  })(d);
+  var pos = sel('end', [['end','放在當天最後面'],['start','放在當天最前面']]);
+  modal('複製「' + (placeName(it) || it.transport || '這一項') + '」', h('div', null,
+    h('p', { class:'small', text:'勾選要複製到哪幾天。地點名稱、地圖位置、時間、費用、備註都會一起複製。' }),
+    grid, field('位置', pos),
+    h('p', { class:'small', text:'例：連住同一間飯店，可以勾後面幾天、放在最後面（晚上回飯店）。' })), function(close){ return [
+    h('span', { class:'sp' }), h('button', { class:'ghost', onclick:close, text:'取消' }),
+    h('button', { class:'primary', onclick:function(){
+      var picked = boxes.filter(function(b){ return b.checked; }).map(function(b){ return num(b.value); });
+      if (!picked.length) { toast('請至少勾一天'); return; }
+      var all = itemsOf(t.id);
+      var changes = picked.map(function(day){
+        var list = all.filter(function(x){ return num(x.day) === day; });
+        var order = pos.value === 'start' ? (list.length ? num(list[0].order) : 10) - 10 : (list.length ? num(list[list.length - 1].order) : 0) + 10;
+        var data = { day:day, order:order, type:effType(it) };
+        ['time','title','transport','duration','cost','currency','category','mapq','note'].forEach(function(k){ if (it[k] !== '' && it[k] !== undefined) data[k] = it[k]; });
+        return { op:'add', type:'items', data:data };
+      });
+      close();
+      mutate('applyChanges', { changes:changes }).then(function(){ toast('已複製到 ' + picked.length + ' 天'); });
+    }, text:'複製' }) ]; });
+}
+
 function editTrip(t){
   var f = tripFields(t);
   modal('編輯旅程設定', h('div', null, tripParts(f)), function(close){ return [
@@ -947,28 +1043,31 @@ function createTripDialog(){
   var f = tripFields({ home:'TWD', people:2, days:5 });
   var cc = codeInput(lsGet('tripapp-create', ''), '向 App 擁有者索取');
   var ec = codeInput('', '至少 6 個字，給要一起編輯的人'), vc = codeInput('', '可不填，給只要看的人');
-  var mine = (S.home || []).filter(function(x){ return x.role; });
-  var from = mine.length ? sel('', [['','空白開始']].concat(mine.map(function(x){ return [x.id, '複製：' + x.name]; }))) : null;
-  if (from) from.addEventListener('change', function(){
+  var tpls = S.templates || [];
+  var mine = (S.home || []).filter(function(x){ return x.role && !x.template; });
+  var from = sel(tpls.length ? tpls[0].id : '', tpls.map(function(x){ return [x.id, '公版：' + x.name.replace(/^【公版】/, '')]; })
+    .concat([['','空白開始']]).concat(mine.map(function(x){ return [x.id, '複製：' + x.name]; })));
+  var isTpl = function(id){ return tpls.some(function(x){ return x.id === id; }); };
+  from.addEventListener('change', function(){
     var src = mine.filter(function(x){ return x.id === from.value; })[0]; if (!src) return;
     f.days.value = src.days; f.people.value = src.people; f.rates.value = src.rates; f.home.value = src.home || 'TWD';
   });
   var parts = [];
   if (!S.homeAdmin) parts.push(field('建立碼', cc));
-  if (from) parts.push(field('從哪裡開始', from));
+  parts.push(field('從哪裡開始', from));
   parts = parts.concat(tripParts(f));
   parts.push(h('div', { class:'sec-title', style:'margin-top:6px', text:'這趟的密碼' }));
   parts.push(field('編輯碼（可以修改）', withRandom(ec)));
   parts.push(field('檢視碼（只能看，可不填）', withRandom(vc)));
   parts.push(h('p', { class:'small', text:'密碼請自己記好（例如截圖）。編輯碼會加密保存，之後只能重設、沒辦法查詢。' }));
-  if (from) parts.push(h('p', { class:'small', text:'複製時會帶入每日行程、當天注意、待辦、資訊（花費不會複製）；待辦期限依新出發日自動平移。' }));
+  parts.push(h('p', { class:'small', text:'選公版：帶入固定的待辦、資訊和花費項目。複製旅程：帶入每日行程、當天注意、待辦、資訊（花費不會複製），待辦期限依新出發日自動平移。' }));
   modal('新增旅程', h('div', null, parts), function(close){ return [
     h('span', { class:'sp' }), h('button', { class:'ghost', onclick:close, text:'取消' }),
     h('button', { class:'primary', onclick:function(){
       if (!f.name.value.trim()) { toast('請填旅程名稱'); return; }
       if (ec.value.trim().length < 6) { toast('編輯碼至少 6 個字'); return; }
       var copyFrom = null;
-      if (from && from.value) { var k = keyFor(from.value); copyFrom = { tripId:from.value, code:k ? k.code : '' }; }
+      if (from.value) { var k = keyFor(from.value); copyFrom = { tripId:from.value, code:isTpl(from.value) ? '' : (k ? k.code : '') }; }
       var editCode = ec.value.trim();
       toast('建立中…', 0);
       call('createTrip', { createCode:cc.value.trim(), trip:tripRec(f), editCode:editCode, viewCode:vc.value.trim(), copyFrom:copyFrom }).then(function(res){
@@ -1017,7 +1116,9 @@ function tripMenu(t){
     h('button', { class:'menu-btn', onclick:function(){ close(); exchangeOut(t); }, text:'🤖 複製給 Claude（讓 Claude 幫我改）' }),
     ed ? h('button', { class:'menu-btn', onclick:function(){ close(); exchangeIn(t); }, text:'📥 貼上 Claude 的修改' }) : null,
     ed ? h('button', { class:'menu-btn', onclick:function(){ close(); editTrip(t); }, text:'✏️ 編輯旅程設定（日期、天數、匯率）' }) : null,
-    ed ? h('button', { class:'menu-btn', onclick:function(){ close(); codesDialog(t); }, text:'🔐 修改密碼' }) : null,
+    ed && !t.template ? h('button', { class:'menu-btn', onclick:function(){ close(); codesDialog(t); }, text:'🔐 修改密碼' }) : null,
+    ed && S.role === 'admin' ? h('button', { class:'menu-btn', onclick:function(){ close();
+      mutate('setTemplate', { on:!t.template }).then(function(){ toast(t.template ? '已取消公版' : '已設為公版：新增旅程時可以選它'); }); }, text:t.template ? '📋 取消公版' : '📋 設為公版（新增旅程時可以複製）' }) : null,
     h('button', { class:'menu-btn', onclick:function(){ close(); toast('更新中…', 0); openTrip(t.id, true).then(function(){ if (!S.offline) toast('已更新'); }); }, text:'↻ 重新整理' }),
     S.role !== 'admin' ? h('button', { class:'menu-btn', onclick:function(){ close();
       confirmBox('從這台裝置移除「' + t.name + '」？旅程本身不會被刪除，之後輸入密碼可以再加入。', '移除', function(){ removeKey(t.id); S.view = 'home'; loadHome(); }); }, text:'🚪 從這台裝置移除' }) : null,
@@ -1137,12 +1238,12 @@ var CLAUDE_GUIDE = [
   '- trip：name, start(YYYY-MM-DD), days, people, home(本國幣別), rates(例 "EUR=37.2, HUF=0.1"，1 外幣 = ? 本國幣), note',
   '- items（每日行程）：day(第幾天，1 開始), order(同一天內數字小的在前，建議 10、20、30…), type("地點" 或 "交通")，',
   '  time, title(地點名稱；交通則是路線說明，可空白), transport(交通方式，只給交通), duration(車程，只給交通),',
-  '  cost(每人參考費用，數字), currency(3 碼幣別), category, mapq(只給地點：Google 地圖搜尋用的英文或當地名稱), note',
+  '  cost(每人參考費用，數字), currency(3 碼幣別), category, mapq(只給地點：Google 地圖連結，或英文／當地名稱、地址), note',
   '  「交通」會顯示在兩個「地點」中間，代表怎麼從上一個地點移動到下一個地點。',
   '- daynotes（每天日期下方的注意事項）：day, kind("文字" 或 "待辦"), text, done(true/false), order。每天的「文字」最多一筆。',
   '- todos（出發前待辦）：text, due(YYYY-MM-DD), done',
   '- info（住宿、航班、緊急聯絡等）：section, title, content（「地址：」開頭的那行會變成地圖連結）',
-  '- expenses（實際花費）：day(0 代表出發前), category, title, amount(全部人合計), currency, note',
+  '- expenses（實際花費）：day(0 代表出發前), category, title, amount, currency, per("合計"=amount 是全部人合計；"每人"=amount 是 1 人份), note',
   ''
 ].join('\n');
 function exchangeData(t){
