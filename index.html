@@ -182,6 +182,22 @@ textarea:not(.export){min-height:64px}
 .lb-count{position:absolute;top:calc(24px + env(safe-area-inset-top));left:0;right:0;text-align:center;color:#fff;font-size:14px;pointer-events:none}
 .lb-open{position:absolute;bottom:calc(18px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;color:#ddd;font-size:13px}
 .info .photos{margin-top:6px}
+
+:root{--intro:#f4f0fb;--intro-line:#e4dbf4;--intro-accent:#6b4fa0}
+@media (prefers-color-scheme: dark){:root{--intro:#241f2e;--intro-line:#3a3150;--intro-accent:#bba5e8}}
+.card.intro{display:flex;gap:10px;padding:12px 12px 12px 14px;background:var(--intro);border:1px solid var(--intro-line);border-left:4px solid var(--intro-accent);box-shadow:none}
+.intro .ib{flex:1;min-width:0}
+.intro .ititle{font-weight:600;color:var(--intro-accent);display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.intro .ibadge{font-size:12px;font-weight:600;padding:1px 8px;border-radius:99px;background:var(--intro-line);color:var(--intro-accent)}
+.intro .itext{white-space:pre-wrap;word-break:break-word;font-size:14px;line-height:1.6;margin-top:5px}
+.drag{width:34px;height:40px;border:0;border-radius:8px;background:var(--chip);color:var(--muted);font-size:20px;line-height:40px;padding:0;touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.drag:active{cursor:grabbing}
+.conn.drag-ghost{background:var(--card)}
+.drag-src{opacity:.3}
+.drag-ghost{opacity:.97;border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.25)!important;transform:scale(1.02)}
+.drop-line{height:4px;border-radius:2px;background:var(--accent);margin:2px 6px 6px}
+body.dragging{-webkit-user-select:none;user-select:none}
+.seg button{padding-left:4px;padding-right:4px}
 </style>
 <script src="config.js"></script>
 </head>
@@ -190,7 +206,7 @@ textarea:not(.export){min-height:64px}
 <div id="toast" class="toast"></div>
 <script>
 /* ===== 狀態 ===== */
-var APP_VERSION = '3.5（12/2）';
+var APP_VERSION = '3.6（12/2）';
 var S = { view:'home', tab:'plan', tripId:null, data:null, role:'', title:'', home:null, homeAdmin:false,
   keys:[], admin:'', offline:false, offlineAt:'', conv:{ amt:'', from:'', to:'' }, loading:false, localPhotos:{} };
 var CATS = ['交通','門票','餐飲','住宿','機票','購物','其他'];
@@ -295,7 +311,7 @@ function randomCode(n){ var c = 'abcdefghjkmnpqrstuvwxyz23456789', s = ''; for (
 
 /* ===== Google 地圖 ===== */
 function effType(it){
-  if (it.type === '地點' || it.type === '交通') return it.type;
+  if (it.type === '地點' || it.type === '交通' || it.type === '介紹') return it.type;
   var title = String(it.title || '');
   if (it.transport && it.transport !== '—' && /→/.test(title) && !/^\s*→/.test(title)) return '交通';
   return '地點';
@@ -575,14 +591,14 @@ function renderPlan(t, w, top){
   var extra = items.filter(function(it){ var dd = num(it.day); return dd < 1 || dd > days; });
   if (extra.length) {
     var sec = h('div', { class:'day-sec' }, h('div', { class:'day-head' }, h('h3', { text:'超出天數的行程' }), h('span', { class:'small', text:'點進去改到其他天' })));
-    extra.forEach(function(it){ add(sec, effType(it) === '交通' ? connEl(t, it, null, null, null) : placeCard(t, it, null)); });
+    extra.forEach(function(it){ var ty = effType(it); add(sec, ty === '交通' ? connEl(t, it, null, null, null) : ty === '介紹' ? introCard(t, it, null) : placeCard(t, it, null)); });
     add(w, sec);
   }
 }
 function daySection(t, day, list){
   var head = h('div', { class:'day-head' }, h('h3', { text:dayLabel(t, day) }),
     h('button', { class:'mini', title:'地圖與路線', onclick:function(){ dayMenu(t, day, list); }, text:'🗺 地圖' }));
-  var sec = h('div', { class:'day-sec', id:'day-' + day }, head);
+  var sec = h('div', { class:'day-sec', id:'day-' + day, 'data-day':String(day) }, head);
   add(sec, dayNotesBlock(t, day));
   if (!list.length) add(sec, h('div', { class:'small', style:'margin:0 4px 8px', text:'（尚未安排）' }));
   list.forEach(function(it, i){
@@ -592,9 +608,10 @@ function daySection(t, day, list){
       for (var a = i - 1; a >= 0; a--) if (effType(list[a]) === '地點') { prev = list[a]; break; }
       for (var b = i + 1; b < list.length; b++) if (effType(list[b]) === '地點') { next = list[b]; break; }
       add(sec, connEl(t, it, prev, next, pos));
-    } else add(sec, placeCard(t, it, pos));
+    } else if (effType(it) === '介紹') add(sec, introCard(t, it, pos));
+    else add(sec, placeCard(t, it, pos));
   });
-  if (canEdit()) add(sec, h('button', { class:'add-row', onclick:function(){ editItem(t, { day:day }); }, text:'＋ 新增地點或交通' }));
+  if (canEdit()) add(sec, h('button', { class:'add-row', onclick:function(){ editItem(t, { day:day }); }, text:'＋ 新增地點、交通或介紹' }));
   return sec;
 }
 function dayNotesBlock(t, day){
@@ -621,8 +638,82 @@ function dayNotesBlock(t, day){
 function moveButtons(pos){
   if (!canEdit() || !pos) return null;
   return h('div', { class:'side' },
-    h('button', { class:'mini', title:'上移', disabled:pos.index === 0, onclick:function(e){ e.stopPropagation(); moveItem(pos.list, pos.index, -1); }, text:'▲' }),
-    h('button', { class:'mini', title:'下移', disabled:pos.index === pos.list.length - 1, onclick:function(e){ e.stopPropagation(); moveItem(pos.list, pos.index, 1); }, text:'▼' }));
+    h('button', { class:'drag', type:'button', title:'按住拖曳，可以換位置或拖到別天', 'aria-label':'拖曳排序',
+      onpointerdown:startDrag, onclick:function(e){ e.stopPropagation(); }, oncontextmenu:function(e){ e.preventDefault(); }, text:'⠿' }));
+}
+
+/* 按住右邊的 ⠿ 拖曳：可以在同一天換位置，也可以拖到別天 */
+function startDrag(e){
+  if (e.button !== undefined && e.button !== 0) return;
+  e.preventDefault(); e.stopPropagation();
+  var el = e.currentTarget.closest('[data-id]'); if (!el) return;
+  var fromSec = el.closest('.day-sec');
+  var rect = el.getBoundingClientRect(), offY = e.clientY - rect.top;
+  var ghost = el.cloneNode(true);
+  ghost.classList.add('drag-ghost');
+  ghost.style.cssText = 'position:fixed;left:' + rect.left + 'px;top:' + rect.top + 'px;width:' + rect.width + 'px;margin:0;pointer-events:none;z-index:90';
+  document.body.appendChild(ghost);
+  el.classList.add('drag-src');
+  document.body.classList.add('dragging');
+  var line = h('div', { class:'drop-line' });
+  var x = e.clientX, y = e.clientY, raf = 0, done = false;
+  function place(){
+    ghost.style.top = (y - offY) + 'px';
+    var under = document.elementFromPoint(Math.min(Math.max(x, 5), window.innerWidth - 5), y);
+    var sec = under && under.closest ? under.closest('.day-sec[data-day]') : null;
+    if (!sec) return;
+    var cards = Array.prototype.filter.call(sec.querySelectorAll('[data-id]'), function(c){ return c !== el; });
+    var before = null;
+    for (var i = 0; i < cards.length; i++) { var r = cards[i].getBoundingClientRect(); if (y < r.top + r.height / 2) { before = cards[i]; break; } }
+    if (!before) before = sec.querySelector('.add-row');
+    if (before) { if (line.nextSibling !== before || line.parentNode !== sec) sec.insertBefore(line, before); }
+    else if (line.parentNode !== sec || line.nextSibling) sec.appendChild(line);
+  }
+  function tick(){
+    var top = 150, bottom = window.innerHeight - 110;
+    if (y < top) window.scrollBy(0, -Math.ceil((top - y) / 6));
+    else if (y > bottom) window.scrollBy(0, Math.ceil((y - bottom) / 6));
+    place();
+    raf = requestAnimationFrame(tick);
+  }
+  function move(ev){ x = ev.clientX; y = ev.clientY; if (ev.cancelable) ev.preventDefault(); }
+  function end(ev){
+    if (done) return; done = true;
+    cancelAnimationFrame(raf);
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
+    window.removeEventListener('touchmove', move2, { passive:false });
+    ghost.remove(); el.classList.remove('drag-src'); document.body.classList.remove('dragging');
+    var toSec = line.parentNode;
+    if (!toSec || (ev && ev.type === 'pointercancel')) { line.remove(); return; }
+    var orderOf = function(sec){
+      var ids = [];
+      Array.prototype.forEach.call(sec.children, function(c){
+        if (c === line) ids.push(el.getAttribute('data-id'));
+        else if (c !== el && c.hasAttribute && c.hasAttribute('data-id')) ids.push(c.getAttribute('data-id'));
+      });
+      return ids;
+    };
+    var updates = [], changed = false;
+    [toSec].concat(fromSec && fromSec !== toSec ? [fromSec] : []).forEach(function(sec){
+      var day = num(sec.getAttribute('data-day'));
+      orderOf(sec).forEach(function(id, k){
+        var it = S.data.items.filter(function(x){ return x.id === id; })[0]; if (!it) return;
+        var order = (k + 1) * 10;
+        if (num(it.day) !== day || num(it.order) !== order) changed = true;
+        it.day = day; it.order = order;
+        updates.push({ id:id, day:day, order:order });
+      });
+    });
+    line.remove();
+    if (!changed) return;
+    render();
+    mutate('saveOrder', { updates:updates }).catch(function(){ openTrip(S.tripId, true); });
+  }
+  function move2(ev){ if (ev.cancelable) ev.preventDefault(); }
+  window.addEventListener('pointermove', move, { passive:false });
+  window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
+  window.addEventListener('touchmove', move2, { passive:false });
+  place(); raf = requestAnimationFrame(tick);
 }
 function costText(t, it){
   if (it.cost === '' || it.cost === null) return '';
@@ -633,12 +724,20 @@ function placeCard(t, it, pos){
   meta.push(h('a', { href:mapOpen(it), target:'_blank', rel:'noopener', onclick:function(e){ e.stopPropagation(); }, text:'📍 地圖' }));
   if (it.transport && !it.type) meta.push(h('span', { text:transIcon(it.transport) + ' ' + it.transport + (it.duration ? '・' + it.duration : '') }));
   var c = costText(t, it); if (c) meta.push(h('span', { text:'💶 ' + c }));
-  return h('div', { class:'card item' + (canEdit() ? ' clickable' : ''), onclick:canEdit() ? function(){ editItem(t, it); } : null },
+  return h('div', { class:'card item' + (canEdit() ? ' clickable' : ''), 'data-id':it.id, onclick:canEdit() ? function(){ editItem(t, it); } : null },
     h('div', { class:'time', text:it.time || '' }),
     h('div', { class:'body' },
       h('div', { class:'title', text:placeName(it) || '（未命名）' }),
       h('div', { class:'meta' }, meta),
       it.note ? h('div', { class:'note' }, linkify(it.note)) : null,
+      photoStrip(it.photos)),
+    moveButtons(pos));
+}
+function introCard(t, it, pos){
+  return h('div', { class:'card intro' + (canEdit() ? ' clickable' : ''), 'data-id':it.id, onclick:canEdit() ? function(){ editItem(t, it); } : null },
+    h('div', { class:'ib' },
+      h('div', { class:'ititle' }, h('span', { class:'ibadge', text:'📖 介紹' }), it.title ? h('span', { text:it.title }) : null),
+      it.note ? h('div', { class:'itext' }, linkify(it.note)) : null,
       photoStrip(it.photos)),
     moveButtons(pos));
 }
@@ -648,7 +747,7 @@ function connEl(t, it, prev, next, pos){
   if (prev && next) route = h('a', { href:mapsDir([mapQuery(prev), mapQuery(next)], travelMode(it.transport)), target:'_blank', rel:'noopener',
     onclick:function(e){ e.stopPropagation(); }, text:'🧭 路線' });
   var c = costText(t, it);
-  return h('div', { class:'conn' + (canEdit() ? ' clickable' : ''), onclick:canEdit() ? function(){ editItem(t, it); } : null },
+  return h('div', { class:'conn' + (canEdit() ? ' clickable' : ''), 'data-id':it.id, onclick:canEdit() ? function(){ editItem(t, it); } : null },
     h('div', { class:'ic', text:transIcon(it.transport || it.title) }),
     h('div', { class:'cbody' },
       h('div', { class:'cmain', text:main }),
@@ -970,8 +1069,16 @@ function editItem(t, it){
   var body = h('div');
   function draw(){
     seg.textContent = '';
-    ['地點','交通'].forEach(function(x){ add(seg, h('button', { class:type === x ? 'on' : '', onclick:function(){ type = x; draw(); }, text:x === '地點' ? '📍 地點' : '🚶 交通（移動）' })); });
+    [['地點','📍 地點'],['交通','🚶 交通'],['介紹','📖 介紹']].forEach(function(x){ add(seg, h('button', { type:'button', class:type === x[0] ? 'on' : '', onclick:function(){ type = x[0]; draw(); }, text:x[1] })); });
     body.textContent = '';
+    if (type === '介紹') {
+      add(body, field('第幾天', f.day));
+      add(body, field('標題（例：杜布羅夫尼克古城簡介）', f.title));
+      add(body, field('內容（簡介、歷史、小知識）', f.note));
+      add(body, field('圖片', pe.el));
+      add(body, h('p', { class:'small', text:'介紹格會用紫色顯示，可以拖到相關景點的下面。' }));
+      return;
+    }
     add(body, h('div', { class:'two' }, field('第幾天', f.day), field(type === '交通' ? '出發時間' : '時間', f.time)));
     if (type === '地點') {
       add(body, field('地點名稱', f.title));
@@ -995,12 +1102,14 @@ function editItem(t, it){
       if (photoBusy(pe)) return;
       if (type === '地點' && !f.title.value.trim()) { toast('請填地點名稱'); return; }
       if (type === '交通' && !f.transport.value.trim() && !f.title.value.trim()) { toast('請填交通方式'); return; }
+      if (type === '介紹' && !f.title.value.trim() && !f.note.value.trim()) { toast('請填標題或內容'); return; }
       var day = num(f.day.value);
-      var rec = { id:it.id || '', day:day, type:type, time:f.time.value.trim(), title:f.title.value.trim(),
+      var intro = type === '介紹';
+      var rec = { id:it.id || '', day:day, type:type, time:intro ? '' : f.time.value.trim(), title:f.title.value.trim(),
         transport:type === '交通' ? f.transport.value.trim() : '', duration:type === '交通' ? f.duration.value.trim() : '',
         mapq:type === '地點' ? f.mapq.value.trim() : '',
-        cost:f.cost.value === '' ? '' : num(f.cost.value), currency:f.cost.value === '' ? '' : f.currency.value,
-        category:type === '交通' ? (f.cost.value === '' ? '' : '交通') : f.category.value, note:f.note.value, photos:pe.commit() };
+        cost:intro || f.cost.value === '' ? '' : num(f.cost.value), currency:intro || f.cost.value === '' ? '' : f.currency.value,
+        category:intro ? '' : type === '交通' ? (f.cost.value === '' ? '' : '交通') : f.category.value, note:f.note.value, photos:pe.commit() };
       if (isNew || num(it.day) !== day) {
         var same = itemsOf(t.id).filter(function(x){ return num(x.day) === day && x.id !== it.id; });
         rec.order = (same.length ? num(same[same.length - 1].order) : 0) + 10;
@@ -1322,7 +1431,9 @@ function exportText(t){
     var list = items.filter(function(r){ return num(r.day) === day; });
     if (!list.length) L.push('（尚未安排）');
     list.forEach(function(r){
-      if (effType(r) === '交通') {
+      if (effType(r) === '介紹') {
+        L.push('　📖 ' + (r.title || '介紹') + (r.note ? '：' + r.note.replace(/\n/g, '\n　　') : ''));
+      } else if (effType(r) === '交通') {
         L.push('　↓ ' + [r.time, r.transport, r.duration, r.title].filter(String).join('  ') + (r.note ? '（' + r.note.replace(/\n/g, ' ') + '）' : ''));
       } else {
         L.push('● ' + [r.time, placeName(r)].filter(String).join('  '));
@@ -1376,6 +1487,7 @@ var CLAUDE_GUIDE = [
   '  time, title(地點名稱；交通則是路線說明，可空白), transport(交通方式，只給交通), duration(車程，只給交通),',
   '  cost(每人參考費用，數字), currency(3 碼幣別), category, mapq(只給地點：Google 地圖連結，或英文／當地名稱、地址), note',
   '  「交通」會顯示在兩個「地點」中間，代表怎麼從上一個地點移動到下一個地點。',
+  '  type 也可以是 "介紹"：景點或城市的簡介格（紫色），只用 title(標題) 和 note(內容)，通常放在相關地點的後面。',
   '- daynotes（每天日期下方的注意事項）：day, kind("文字" 或 "待辦"), text, done(true/false), order。每天的「文字」最多一筆。',
   '- todos（出發前待辦）：text, due(YYYY-MM-DD), done',
   '- info（住宿、航班、緊急聯絡等）：section, title, content（「地址：」開頭的那行會變成地圖連結）',
