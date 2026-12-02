@@ -214,7 +214,7 @@ body.dragging{-webkit-user-select:none;user-select:none}
 <div id="toast" class="toast"></div>
 <script>
 /* ===== 狀態 ===== */
-var APP_VERSION = '4.0（12/2）';
+var APP_VERSION = '4.1（12/2）';
 var S = { view:'home', tab:'plan', tripId:null, data:null, role:'', title:'', home:null, homeAdmin:false,
   keys:[], admin:'', offline:false, offlineAt:'', conv:{ amt:'', from:'', to:'' }, loading:false, localPhotos:{} };
 var CATS = ['交通','門票','餐飲','住宿','機票','購物','其他'];
@@ -1058,7 +1058,9 @@ function photoStrip(v){
 function lightbox(ids, i){
   var img = h('img', { alt:'' }), cnt = h('div', { class:'lb-count' });
   var openLink = h('a', { class:'lb-open', target:'_blank', rel:'noopener', text:'在雲端硬碟開啟' });
-  var box = h('div', { class:'lightbox', onclick:function(e){ if (e.target === box || e.target === img) close(); } },
+  var lbDown = false;
+  var box = h('div', { class:'lightbox', onpointerdown:function(e){ lbDown = e.target === box || e.target === img; },
+    onclick:function(e){ if ((e.target === box || e.target === img) && lbDown) close(); lbDown = false; } },
     img, cnt, openLink,
     ids.length > 1 ? h('button', { class:'lb-prev', onclick:function(e){ e.stopPropagation(); show(i - 1); }, text:'‹' }) : null,
     ids.length > 1 ? h('button', { class:'lb-next', onclick:function(e){ e.stopPropagation(); show(i + 1); }, text:'›' }) : null,
@@ -1129,7 +1131,10 @@ function photoBusy(pe){ if (pe.busy()) { toast('圖片還在上傳，請稍等')
 
 /* ===== 彈出視窗與表單 ===== */
 function modal(title, content, buttons, opts){
-  var mask = h('div', { class:'mask', onclick:function(e){ if (e.target === mask) close(); } });
+  // 只有「按下」和「放開」都在視窗外面才關閉（在格子裡選取文字拖到外面不會關掉）
+  var downOutside = false;
+  var mask = h('div', { class:'mask', onpointerdown:function(e){ downOutside = e.target === mask; },
+    onclick:function(e){ if (e.target === mask && downOutside) close(); downOutside = false; } });
   var closed = false;
   function close(){ if (mask.parentNode) mask.parentNode.removeChild(mask); if (!closed) { closed = true; if (opts && opts.onClose) opts.onClose(); } }
   add(mask, h('div', { class:'sheet' }, h('h3', { text:title }), content, buttons ? h('div', { class:'btns' }, buttons(close)) : null));
