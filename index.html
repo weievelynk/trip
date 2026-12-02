@@ -164,6 +164,24 @@ textarea.export{width:100%;min-height:180px;border:1px solid var(--line);border-
 .seg button{white-space:nowrap}
 .enote{white-space:pre-wrap;word-break:break-word;font-size:13px;color:var(--muted);margin-top:2px}
 textarea:not(.export){min-height:64px}
+
+.photos{display:flex;gap:6px;overflow-x:auto;margin-top:8px;padding-bottom:2px;-webkit-overflow-scrolling:touch}
+.photos img{flex:none;width:76px;height:76px;object-fit:cover;border-radius:8px;background:var(--chip);cursor:zoom-in}
+.photos img.broken{opacity:.35}
+.photo-edit{display:flex;flex-wrap:wrap;gap:8px;margin-top:2px}
+.pe{position:relative;width:76px;height:76px;border-radius:8px;overflow:hidden;background:var(--chip);display:flex;align-items:center;justify-content:center}
+.pe img{width:100%;height:100%;object-fit:cover}
+.pe-del{position:absolute;top:3px;right:3px;width:24px;height:24px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:13px;line-height:24px;padding:0}
+.pe-add{width:76px;height:76px;border-radius:8px;border:1.5px dashed var(--line);background:none;color:var(--muted);font-size:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.pe-add b{font-size:22px;line-height:1;color:var(--accent)}
+.lightbox{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.96);display:flex;align-items:center;justify-content:center}
+.lightbox img{max-width:100%;max-height:100%;object-fit:contain}
+.lightbox button{position:absolute;border:0;background:rgba(255,255,255,.15);color:#fff;border-radius:50%;width:44px;height:44px;font-size:24px;line-height:44px;padding:0}
+.lb-close{top:calc(14px + env(safe-area-inset-top));right:14px;font-size:18px!important}
+.lb-prev{left:10px;top:50%;margin-top:-22px}.lb-next{right:10px;top:50%;margin-top:-22px}
+.lb-count{position:absolute;top:calc(24px + env(safe-area-inset-top));left:0;right:0;text-align:center;color:#fff;font-size:14px;pointer-events:none}
+.lb-open{position:absolute;bottom:calc(18px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;color:#ddd;font-size:13px}
+.info .photos{margin-top:6px}
 </style>
 <script src="config.js"></script>
 </head>
@@ -172,12 +190,12 @@ textarea:not(.export){min-height:64px}
 <div id="toast" class="toast"></div>
 <script>
 /* ===== 狀態 ===== */
-var APP_VERSION = '3.4（12/2）';
+var APP_VERSION = '3.5（12/2）';
 var S = { view:'home', tab:'plan', tripId:null, data:null, role:'', title:'', home:null, homeAdmin:false,
-  keys:[], admin:'', offline:false, offlineAt:'', conv:{ amt:'', from:'', to:'' }, loading:false };
+  keys:[], admin:'', offline:false, offlineAt:'', conv:{ amt:'', from:'', to:'' }, loading:false, localPhotos:{} };
 var CATS = ['交通','門票','餐飲','住宿','機票','購物','其他'];
 var WEEK = ['日','一','二','三','四','五','六'];
-var INFO_SECTIONS = ['住宿','航班','緊急聯絡','提醒','其他'];
+var INFO_SECTIONS = ['住宿','航班','緊急聯絡','伴手禮','提醒','其他'];
 var TYPE_LABEL = { trip:'旅程設定', items:'行程', daynotes:'每日注意', todos:'待辦', info:'資訊', expenses:'花費' };
 var FIELD_LABEL = { day:'第幾天', order:'順序', type:'類型', time:'時間', title:'名稱', transport:'交通方式', duration:'車程',
   cost:'參考費用', currency:'幣別', category:'類別', mapq:'地圖搜尋', note:'備註', text:'內容', done:'完成', kind:'類型', due:'期限',
@@ -583,11 +601,13 @@ function dayNotesBlock(t, day){
   var notes = rowsOf('daynotes', t.id).filter(function(r){ return num(r.day) === day; }).sort(function(a,b){ return num(a.order) - num(b.order); });
   var text = notes.filter(function(r){ return r.kind === '文字'; })[0];
   var checks = notes.filter(function(r){ return r.kind !== '文字'; });
-  if (!text && !checks.length) {
+  var dpics = text ? photoStrip(text.photos) : null;
+  if (!(text && (text.text || dpics)) && !checks.length) {
     return canEdit() ? h('button', { class:'daynote-add', onclick:function(){ editDayNotes(t, day); }, text:'＋ 當天注意事項／要帶的東西' }) : null;
   }
   var box = h('div', { class:'daynote' });
-  if (text) add(box, h('div', { class:'dtext' + (canEdit() ? ' clickable' : ''), onclick:canEdit() ? function(){ editDayNotes(t, day); } : null }, '📝 ', linkify(text.text)));
+  if (text && text.text) add(box, h('div', { class:'dtext' + (canEdit() ? ' clickable' : ''), onclick:canEdit() ? function(){ editDayNotes(t, day); } : null }, '📝 ', linkify(text.text)));
+  if (dpics) add(box, dpics);
   checks.forEach(function(c){
     add(box, h('label', { class:'dcheck' + (c.done ? ' done' : '') },
       h('input', { type:'checkbox', checked:c.done, disabled:!canEdit(), onchange:function(e){
@@ -618,7 +638,8 @@ function placeCard(t, it, pos){
     h('div', { class:'body' },
       h('div', { class:'title', text:placeName(it) || '（未命名）' }),
       h('div', { class:'meta' }, meta),
-      it.note ? h('div', { class:'note' }, linkify(it.note)) : null),
+      it.note ? h('div', { class:'note' }, linkify(it.note)) : null,
+      photoStrip(it.photos)),
     moveButtons(pos));
 }
 function connEl(t, it, prev, next, pos){
@@ -633,7 +654,8 @@ function connEl(t, it, prev, next, pos){
       h('div', { class:'cmain', text:main }),
       it.title ? h('div', { text:it.title }) : null,
       (c || route) ? h('div', null, c ? h('span', { text:'💶 ' + c + '　' }) : null, route) : null,
-      it.note ? h('div', { class:'cnote' }, linkify(it.note)) : null),
+      it.note ? h('div', { class:'cnote' }, linkify(it.note)) : null,
+      photoStrip(it.photos)),
     moveButtons(pos));
 }
 function moveItem(list, i, dir){
@@ -785,20 +807,105 @@ function renderInfo(t, w){
     add(w, h('div', { class:'sec-title', text:s || '其他' }));
     var box = h('div', { class:'card' });
     rows.filter(function(r){ return r.section === s; }).forEach(function(r){
-      add(box, h('div', { class:'info' + (canEdit() ? ' clickable' : ''), onclick:canEdit() ? function(e){ if (e.target.tagName !== 'A') editInfo(t, r); } : null },
-        h('div', { class:'t', text:r.title }), r.content ? h('div', { class:'c' }, richText(r.content)) : null));
+      add(box, h('div', { class:'info' + (canEdit() ? ' clickable' : ''), onclick:canEdit() ? function(e){ if (e.target.tagName !== 'A' && e.target.tagName !== 'IMG') editInfo(t, r); } : null },
+        h('div', { class:'t', text:r.title }), r.content ? h('div', { class:'c' }, richText(r.content)) : null, photoStrip(r.photos)));
     });
     add(w, box);
   });
-  if (!rows.length) add(w, h('div', { class:'empty', text:'可以放住宿地址、航班、緊急聯絡電話、注意事項。' }));
-  if (canEdit()) add(w, h('button', { class:'add-row', style:'margin-top:12px', onclick:function(){ editInfo(t, null); }, text:'＋ 新增資訊' }));
+  if (!rows.length) add(w, h('div', { class:'empty', text:'可以放住宿地址、航班、緊急聯絡電話、伴手禮清單、注意事項，也可以附照片。' }));
+  if (canEdit()) add(w, h('div', { class:'two', style:'margin-top:12px' },
+    h('button', { class:'add-row', style:'margin:0', onclick:function(){ S.infoSection = ''; editInfo(t, null); }, text:'＋ 新增資訊' }),
+    h('button', { class:'add-row', style:'margin:0', onclick:function(){ S.infoSection = '伴手禮'; editInfo(t, null); S.infoSection = ''; }, text:'🎁 新增伴手禮' })));
   add(w, h('div', { class:'small', style:'margin:12px 4px', text:'內容裡以「地址：」開頭的那一行，點了會直接打開 Google 地圖。' }));
 }
 
+/* ===== 圖片 ===== */
+function photoList(v){ return String(v || '').split(',').filter(String); }
+function photoSrc(id, w){ return S.localPhotos[id] || ('https://drive.google.com/thumbnail?id=' + encodeURIComponent(id) + '&sz=w' + (w || 600)); }
+function photoStrip(v){
+  var ids = photoList(v); if (!ids.length) return null;
+  return h('div', { class:'photos' }, ids.map(function(id, i){
+    return h('img', { src:photoSrc(id, 400), loading:'lazy', alt:'', onclick:function(e){ e.stopPropagation(); lightbox(ids, i); },
+      onerror:function(e){ e.target.classList.add('broken'); } });
+  }));
+}
+function lightbox(ids, i){
+  var img = h('img', { alt:'' }), cnt = h('div', { class:'lb-count' });
+  var openLink = h('a', { class:'lb-open', target:'_blank', rel:'noopener', text:'在雲端硬碟開啟' });
+  var box = h('div', { class:'lightbox', onclick:function(e){ if (e.target === box || e.target === img) close(); } },
+    img, cnt, openLink,
+    ids.length > 1 ? h('button', { class:'lb-prev', onclick:function(e){ e.stopPropagation(); show(i - 1); }, text:'‹' }) : null,
+    ids.length > 1 ? h('button', { class:'lb-next', onclick:function(e){ e.stopPropagation(); show(i + 1); }, text:'›' }) : null,
+    h('button', { class:'lb-close', onclick:function(e){ e.stopPropagation(); close(); }, text:'✕' }));
+  function show(k){ i = (k + ids.length) % ids.length; img.src = photoSrc(ids[i], 1600); cnt.textContent = ids.length > 1 ? (i + 1) + ' / ' + ids.length : '';
+    openLink.href = 'https://drive.google.com/file/d/' + encodeURIComponent(ids[i]) + '/view'; }
+  function close(){ if (box.parentNode) box.parentNode.removeChild(box); }
+  var x0 = null;
+  box.addEventListener('touchstart', function(e){ x0 = e.touches[0].clientX; }, { passive:true });
+  box.addEventListener('touchend', function(e){ if (x0 === null) return; var dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 50 && ids.length > 1) show(i + (dx < 0 ? 1 : -1)); });
+  show(i); document.body.appendChild(box);
+}
+/** 把手機照片縮小成 JPEG（長邊 1600），上傳比較快、也省雲端空間 */
+function resizeImage(file, max, q){
+  return new Promise(function(resolve, reject){
+    var url = URL.createObjectURL(file), img = new Image();
+    img.onload = function(){
+      var w = img.naturalWidth, hh = img.naturalHeight, k = Math.min(1, max / Math.max(w, hh));
+      var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(hh * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); resolve(c.toDataURL('image/jpeg', q));
+    };
+    img.onerror = function(){ URL.revokeObjectURL(url); reject(new Error('這個檔案不是圖片，或手機無法讀取')); };
+    img.src = url;
+  });
+}
+/** 編輯視窗裡的圖片區：可以加、可以刪 */
+function photoEditor(v){
+  var ids = photoList(v), uploaded = [], pending = 0, committed = null;
+  var grid = h('div', { class:'photo-edit' });
+  var input = h('input', { type:'file', accept:'image/*', multiple:true, style:'display:none' });
+  var status = h('div', { class:'small' });
+  function draw(){
+    grid.textContent = '';
+    ids.forEach(function(id, i){
+      add(grid, h('div', { class:'pe' }, h('img', { src:photoSrc(id, 300), alt:'', onclick:function(){ lightbox(ids, i); } }),
+        h('button', { type:'button', class:'pe-del', title:'移除', onclick:function(){ ids.splice(i, 1); draw(); }, text:'✕' })));
+    });
+    for (var k = 0; k < pending; k++) add(grid, h('div', { class:'pe loading' }, h('div', { class:'spin' })));
+    add(grid, h('button', { type:'button', class:'pe-add', onclick:function(){ input.click(); } }, h('b', { text:'＋' }), '加照片'));
+    status.textContent = pending ? '上傳中，請稍等…' : '';
+  }
+  input.addEventListener('change', function(){
+    var files = Array.prototype.slice.call(input.files || []); input.value = '';
+    if (S.offline) { toast('離線中，連上網路才能上傳'); return; }
+    files.forEach(function(file){
+      pending++; draw();
+      resizeImage(file, 1600, 0.82).then(function(data){
+        return tripCall('uploadPhoto', { data:data, mime:'image/jpeg', name:file.name || 'photo.jpg' }).then(function(r){
+          S.localPhotos[r.id] = data; ids.push(r.id); uploaded.push(r.id);
+        });
+      }).catch(function(err){ toast('圖片上傳失敗：' + err.message, 4000); })
+        .then(function(){ pending--; draw(); });
+    });
+  });
+  draw();
+  return {
+    el: h('div', null, grid, input, status),
+    busy: function(){ return pending > 0; },
+    commit: function(){ committed = ids.slice(); return ids.join(','); },
+    finish: function(){
+      var drop = uploaded.filter(function(id){ return !committed || committed.indexOf(id) < 0; });
+      if (drop.length) tripCall('discardPhotos', { ids:drop }).catch(function(){});
+    }
+  };
+}
+function photoBusy(pe){ if (pe.busy()) { toast('圖片還在上傳，請稍等'); return true; } return false; }
+
 /* ===== 彈出視窗與表單 ===== */
-function modal(title, content, buttons){
+function modal(title, content, buttons, opts){
   var mask = h('div', { class:'mask', onclick:function(e){ if (e.target === mask) close(); } });
-  function close(){ if (mask.parentNode) mask.parentNode.removeChild(mask); }
+  var closed = false;
+  function close(){ if (mask.parentNode) mask.parentNode.removeChild(mask); if (!closed) { closed = true; if (opts && opts.onClose) opts.onClose(); } }
   add(mask, h('div', { class:'sheet' }, h('h3', { text:title }), content, buttons ? h('div', { class:'btns' }, buttons(close)) : null));
   document.body.appendChild(mask);
   Array.prototype.forEach.call(mask.querySelectorAll('textarea:not(.export)'), function(ta){
@@ -876,13 +983,16 @@ function editItem(t, it){
     }
     add(body, h('div', { class:'two' }, field('參考費用（每人）', f.cost), field('幣別', f.currency), type === '地點' ? field('類別', f.category) : null));
     add(body, field('備註（會直接顯示）', f.note));
+    add(body, field('圖片（例：景點照片、車票截圖）', pe.el));
   }
+  var pe = photoEditor(it.photos);
   draw();
   modal(isNew ? '新增' : '編輯', h('div', null, seg, body), function(close){ return [
     isNew ? null : delBtn(placeName(it) || it.transport, close, function(){ mutate('remove', { key:'items', id:it.id }); }),
     isNew ? null : h('button', { class:'ghost', onclick:function(){ close(); copyItemDialog(t, it); }, text:'複製到…' }),
     h('span', { class:'sp' }), h('button', { class:'ghost', onclick:close, text:'取消' }),
     h('button', { class:'primary', onclick:function(){
+      if (photoBusy(pe)) return;
       if (type === '地點' && !f.title.value.trim()) { toast('請填地點名稱'); return; }
       if (type === '交通' && !f.transport.value.trim() && !f.title.value.trim()) { toast('請填交通方式'); return; }
       var day = num(f.day.value);
@@ -890,13 +1000,13 @@ function editItem(t, it){
         transport:type === '交通' ? f.transport.value.trim() : '', duration:type === '交通' ? f.duration.value.trim() : '',
         mapq:type === '地點' ? f.mapq.value.trim() : '',
         cost:f.cost.value === '' ? '' : num(f.cost.value), currency:f.cost.value === '' ? '' : f.currency.value,
-        category:type === '交通' ? (f.cost.value === '' ? '' : '交通') : f.category.value, note:f.note.value };
+        category:type === '交通' ? (f.cost.value === '' ? '' : '交通') : f.category.value, note:f.note.value, photos:pe.commit() };
       if (isNew || num(it.day) !== day) {
         var same = itemsOf(t.id).filter(function(x){ return num(x.day) === day && x.id !== it.id; });
         rec.order = (same.length ? num(same[same.length - 1].order) : 0) + 10;
       } else rec.order = it.order;
       close(); mutate('save', { key:'items', rec:rec });
-    }, text:'儲存' }) ]; });
+    }, text:'儲存' }) ]; }, { onClose:function(){ pe.finish(); } });
 }
 
 function editDayNotes(t, day){
@@ -905,10 +1015,12 @@ function editDayNotes(t, day){
   var checks = notes.filter(function(r){ return r.kind !== '文字'; });
   var ta = h('textarea', { value:text ? text.text : '', placeholder:'例：今天移動日，路面可能結冰；巴士行李費要準備€1硬幣' });
   var tl = h('textarea', { value:checks.map(function(c){ return c.text; }).join('\n'), placeholder:'一行一項，例：\n冰爪放隨身包\n護照' });
+  var pe = photoEditor(text ? text.photos : '');
   modal(dayLabel(t, day) + '｜當天注意', h('div', null, field('📝 文字備註', ta), field('☑ 要帶／要做的事（一行一項，可以打勾）', tl),
-    h('div', { class:'small', text:'已經打勾的項目，只要文字沒改，勾選會保留。' })), function(close){ return [
+    h('div', { class:'small', style:'margin:-6px 0 10px', text:'已經打勾的項目，只要文字沒改，勾選會保留。' }), field('圖片', pe.el)), function(close){ return [
     h('span', { class:'sp' }), h('button', { class:'ghost', onclick:close, text:'取消' }),
-    h('button', { class:'primary', onclick:function(){ close(); mutate('saveDayNotes', { day:day, text:ta.value, lines:tl.value.split('\n') }); }, text:'儲存' }) ]; });
+    h('button', { class:'primary', onclick:function(){ if (photoBusy(pe)) return; var photos = pe.commit(); close(); mutate('saveDayNotes', { day:day, text:ta.value, lines:tl.value.split('\n'), photos:photos }); }, text:'儲存' }) ]; },
+    { onClose:function(){ pe.finish(); } });
 }
 
 function editExpense(t, e){
@@ -965,14 +1077,27 @@ function editInfo(t, r){
   var isNew = !r; r = r || {};
   var existing = rowsOf('info', t.id).map(function(x){ return x.section; });
   var opts = INFO_SECTIONS.concat(existing).filter(function(x, i, a){ return x && a.indexOf(x) === i; });
-  var f = { section: sel(r.section || '住宿', opts), title: inp(r.title), content: h('textarea', { value:r.content || '', placeholder:'地址：…（這行會變成地圖連結）\n電話：+…' }) };
-  modal(isNew ? '新增資訊' : '編輯資訊', h('div', null, field('分類', f.section), field('標題', f.title), field('內容（地址、電話、網址都可以點）', f.content)), function(close){ return [
+  var f = { section: sel(r.section || S.infoSection || '住宿', opts), title: inp(r.title), content: h('textarea', { value:r.content || '' }) };
+  var pe = photoEditor(r.photos);
+  var titleLabel = h('span'), contentLabel = h('span');
+  function hint(){
+    var gift = f.section.value === '伴手禮';
+    titleLabel.textContent = gift ? '品名' : '標題';
+    contentLabel.textContent = gift ? '說明（在哪買、價格、要送誰）' : '內容（地址、電話、網址都可以點）';
+    f.title.placeholder = gift ? '例：Kraš 巧克力' : '';
+    f.content.placeholder = gift ? '例：Zagreb 超市 Konzum 就有\n約 €3／盒，買 10 盒送同事' : '地址：…（這行會變成地圖連結）\n電話：+…';
+  }
+  f.section.addEventListener('change', hint); hint();
+  modal(isNew ? '新增資訊' : '編輯資訊', h('div', null, field('分類', f.section), h('label', { class:'field' }, titleLabel, f.title),
+    h('label', { class:'field' }, contentLabel, f.content), field('圖片', pe.el)), function(close){ return [
     isNew ? null : delBtn(r.title, close, function(){ mutate('remove', { key:'info', id:r.id }); }),
     h('span', { class:'sp' }), h('button', { class:'ghost', onclick:close, text:'取消' }),
     h('button', { class:'primary', onclick:function(){
-      if (!f.title.value.trim()) { toast('請填標題'); return; }
-      close(); mutate('save', { key:'info', rec:{ id:r.id || '', section:f.section.value, title:f.title.value.trim(), content:f.content.value } });
-    }, text:'儲存' }) ]; });
+      if (photoBusy(pe)) return;
+      if (!f.title.value.trim()) { toast(f.section.value === '伴手禮' ? '請填品名' : '請填標題'); return; }
+      var photos = pe.commit();
+      close(); mutate('save', { key:'info', rec:{ id:r.id || '', section:f.section.value, title:f.title.value.trim(), content:f.content.value, photos:photos } });
+    }, text:'儲存' }) ]; }, { onClose:function(){ pe.finish(); } });
 }
 
 function tripFields(t){
@@ -1021,7 +1146,7 @@ function copyItemDialog(t, it){
         var list = all.filter(function(x){ return num(x.day) === day; });
         var order = pos.value === 'start' ? (list.length ? num(list[0].order) : 10) - 10 : (list.length ? num(list[list.length - 1].order) : 0) + 10;
         var data = { day:day, order:order, type:effType(it) };
-        ['time','title','transport','duration','cost','currency','category','mapq','note'].forEach(function(k){ if (it[k] !== '' && it[k] !== undefined) data[k] = it[k]; });
+        ['time','title','transport','duration','cost','currency','category','mapq','note','photos'].forEach(function(k){ if (it[k] !== '' && it[k] !== undefined) data[k] = it[k]; });
         return { op:'add', type:'items', data:data };
       });
       close();
@@ -1260,7 +1385,7 @@ var CLAUDE_GUIDE = [
 function exchangeData(t){
   function strip(r){
     var o = {};
-    Object.keys(r).forEach(function(k){ if (k !== 'tripId' && k !== 'tripName' && r[k] !== '' && r[k] !== null && r[k] !== undefined && !(k === 'done' && r[k] === false)) o[k] = r[k]; });
+    Object.keys(r).forEach(function(k){ if (k !== 'tripId' && k !== 'tripName' && k !== 'photos' && r[k] !== '' && r[k] !== null && r[k] !== undefined && !(k === 'done' && r[k] === false)) o[k] = r[k]; });
     return o;
   }
   var trip = {}; ['name','start','days','people','home','rates','note'].forEach(function(f){ if (t[f] !== '' && t[f] !== undefined) trip[f] = t[f]; });
