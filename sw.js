@@ -1,5 +1,5 @@
 // 讓網站在沒有網路時也能打開（資料由 App 另外存在手機裡）
-const CACHE = 'trip-v3.6';
+const CACHE = 'trip-v4.0';
 const PHOTOS = 'trip-photos';
 const SHELL = ['./', 'index.html', 'config.js', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => {
