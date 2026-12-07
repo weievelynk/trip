@@ -208,7 +208,12 @@ body.dragging{-webkit-user-select:none;user-select:none}
 .info.booking .t{font-size:16px}
 .sheet{max-height:92%!important;overscroll-behavior:contain}
 input:not([type=checkbox]):not([type=radio]),textarea,select{font-size:16px}
-.hours{font-size:13px;color:var(--muted);margin-top:4px;white-space:pre-wrap}
+.hours{font-size:13px;color:var(--muted);margin-top:6px;border-left:3px solid var(--line);padding:2px 0 2px 8px}
+.hours .hh{font-size:12px;margin-bottom:1px}
+.hours .hl{line-height:1.5}
+.hours .hl.on{color:#5b4500;font-weight:700;background:#fff3c4;border-radius:6px;padding:0 6px;margin-left:-6px;display:inline-block}
+@media (prefers-color-scheme: dark){.hours .hl.on{background:#4a3f12;color:#ffe9a8}}
+.hours .hl.off{color:#b3261e}
 .closed-warn{font-size:13px;font-weight:600;color:#b3261e;background:#fdecea;border-radius:8px;padding:3px 8px;margin-top:6px;display:inline-block}
 @media (prefers-color-scheme: dark){.closed-warn{background:#3b1d1b;color:#f2b8b5}}
 .wkpick{display:flex;gap:6px}
@@ -237,7 +242,7 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{font-size:16px}
 <div id="toast" class="toast"></div>
 <script>
 /* ===== 狀態 ===== */
-var APP_VERSION = '4.5（12/7）';
+var APP_VERSION = '4.6（12/7）';
 var S = { view:'home', tab:'plan', tripId:null, data:null, role:'', title:'', home:null, homeAdmin:false,
   keys:[], admin:'', offline:false, offlineAt:'', conv:{ amt:'', from:'', to:'' }, loading:false, localPhotos:{} };
 var CATS = ['交通','門票','餐飲','住宿','機票','購物','其他'];
@@ -571,6 +576,19 @@ function hoursForDay(hours, wd){
   if (hit) return hit;
   var plain = lines.filter(function(l){ return !spec(l) && /\d/.test(l); })[0];
   return plain || lines.join(' / ');
+}
+/** 營業時間全部列出來，行程那天符合的那一行標亮 */
+function hoursBlock(hours, wd, closed, isClosed){
+  var lines = String(hours || '').split('\n').map(function(x){ return x.trim(); }).filter(String);
+  var closedTxt = closed ? '公休：' + String(closed).split('').map(function(c){ return '週' + c; }).join('、') : '';
+  if (!lines.length && !closedTxt) return null;
+  var today = !isClosed && lines.length > 1 && wd ? hoursForDay(hours, wd) : '';
+  if (lines.indexOf(today) < 0) today = '';
+  var box = h('div', { class:'hours' });
+  add(box, h('div', { class:'hh', text:'🕘 營業時間' + (wd ? '（這天週' + wd + '）' : '') }));
+  lines.forEach(function(l){ add(box, h('div', { class:'hl' + (l === today ? ' on' : ''), text:(l === today ? '▶ ' : '') + l })); });
+  if (closedTxt && !lines.some(function(l){ return /公休|休館|店休/.test(l); })) add(box, h('div', { class:'hl off', text:closedTxt }));
+  return box;
 }
 function weekdayOf(t, day){ var d = dayDate(t, day); return d ? '日一二三四五六'.charAt(d.getDay()) : ''; }
 function membersOf(t){ return String(t.members || '').split(/[,，、\s]+/).map(function(x){ return x.trim(); }).filter(String); }
@@ -938,14 +956,13 @@ function placeCard(t, it, pos){
   if (it.transport && !it.type) meta.push(h('span', { text:transIcon(it.transport) + ' ' + it.transport + (it.duration ? '・' + it.duration : '') }));
   var c = costText(t, it); if (c) meta.push(h('span', { text:'💶 ' + c }));
   var wd = weekdayOf(t, num(it.day)), isClosed = wd && String(it.closed || '').indexOf(wd) >= 0;
-  var hrs = it.hours ? hoursForDay(it.hours, wd) : '';
   return h('div', { class:'card item' + (canEdit() ? ' clickable' : ''), 'data-id':it.id, onclick:canEdit() ? function(){ editItem(t, it); } : null },
     h('div', { class:'time', text:it.time || '' }),
     h('div', { class:'body' },
       h('div', { class:'title', text:placeName(it) || '（未命名）' }),
       h('div', { class:'meta' }, meta),
       isClosed ? h('div', { class:'closed-warn', text:'⚠️ 這天（週' + wd + '）公休' }) : null,
-      hrs && !isClosed ? h('div', { class:'hours', text:'🕘 ' + hrs }) : null,
+      hoursBlock(it.hours, wd, it.closed, isClosed),
       it.note ? h('div', { class:'note' }, linkify(it.note)) : null,
       photoStrip(it.photos)),
     moveButtons(pos));
