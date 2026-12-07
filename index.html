@@ -206,6 +206,29 @@ body.dragging{-webkit-user-select:none;user-select:none}
 .conn.flight .ic{background:var(--day);border-color:var(--day-line)}
 .conn.flight .cmain{color:var(--accent)}
 .info.booking .t{font-size:16px}
+.sheet{max-height:92%!important;overscroll-behavior:contain}
+input:not([type=checkbox]):not([type=radio]),textarea,select{font-size:16px}
+.hours{font-size:13px;color:var(--muted);margin-top:4px;white-space:pre-wrap}
+.closed-warn{font-size:13px;font-weight:600;color:#b3261e;background:#fdecea;border-radius:8px;padding:3px 8px;margin-top:6px;display:inline-block}
+@media (prefers-color-scheme: dark){.closed-warn{background:#3b1d1b;color:#f2b8b5}}
+.wkpick{display:flex;gap:6px}
+.wkpick button{flex:1;height:38px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-size:15px;color:inherit;padding:0}
+.wkpick button.on{background:#b3261e;color:#fff;border-color:#b3261e}
+:root{--fl:#e8f1fb;--fl-line:#cddff3;--fl-accent:#2f6fb5}
+@media (prefers-color-scheme: dark){:root{--fl:#1a2533;--fl-line:#2c3e55;--fl-accent:#8fb8ea}}
+.card.flight-card{display:flex;gap:10px;padding:12px 12px 12px 14px;background:var(--fl);border:1px solid var(--fl-line);border-left:5px solid var(--fl-accent);box-shadow:none}
+.flight-card .fbody{flex:1;min-width:0}
+.flight-card .fhead{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.fbadge{font-size:12px;font-weight:700;padding:1px 8px;border-radius:99px;background:var(--fl-accent);color:#fff}
+.fname{font-weight:600;color:var(--fl-accent)}
+.ftimes{display:flex;gap:10px;align-items:baseline;margin:6px 0 2px;font-size:22px;line-height:1.2;flex-wrap:wrap}
+.ftimes b{font-weight:700}
+.farrow{color:var(--muted);font-size:16px}
+.ftimes.long{font-size:18px;display:block}.ftimes.long .farrow{margin:0 6px}
+.froute{font-size:14px}
+.fdur{font-size:13px;color:var(--muted);margin-top:2px}
+.unsettled{color:#a15c00}
+.settle{font-weight:600;padding:6px 0;border-bottom:1px dashed var(--line)}
 </style>
 <script src="config.js"></script>
 </head>
@@ -214,14 +237,14 @@ body.dragging{-webkit-user-select:none;user-select:none}
 <div id="toast" class="toast"></div>
 <script>
 /* ===== 狀態 ===== */
-var APP_VERSION = '4.1（12/2）';
+var APP_VERSION = '4.4（12/7）';
 var S = { view:'home', tab:'plan', tripId:null, data:null, role:'', title:'', home:null, homeAdmin:false,
   keys:[], admin:'', offline:false, offlineAt:'', conv:{ amt:'', from:'', to:'' }, loading:false, localPhotos:{} };
 var CATS = ['交通','門票','餐飲','住宿','機票','購物','其他'];
 var WEEK = ['日','一','二','三','四','五','六'];
 var INFO_SECTIONS = ['住宿','航班','緊急聯絡','伴手禮','提醒','其他'];
 var TYPE_LABEL = { trip:'旅程設定', items:'行程', daynotes:'每日注意', todos:'待辦', info:'資訊', expenses:'花費', bookings:'住宿／航班' };
-var FIELD_LABEL = { kind:'類型', inDay:'入住', outDay:'退房', inTime:'入住時間', outTime:'退房時間', dep:'起飛', arr:'抵達', from:'出發地', to:'目的地', address:'地址', phone:'電話', name:'名稱', day:'第幾天', order:'順序', type:'類型', time:'時間', title:'名稱', transport:'交通方式', duration:'車程',
+var FIELD_LABEL = { hours:'營業時間', closed:'公休', payer:'付款人', settled:'已結清', dur:'飛行時間', members:'成員', kind:'類型', inDay:'入住', outDay:'退房', inTime:'入住時間', outTime:'退房時間', dep:'起飛', arr:'抵達', from:'出發地', to:'目的地', address:'地址', phone:'電話', name:'名稱', day:'第幾天', order:'順序', type:'類型', time:'時間', title:'名稱', transport:'交通方式', duration:'車程',
   cost:'參考費用', currency:'幣別', category:'類別', mapq:'地圖搜尋', note:'備註', text:'內容', done:'完成', kind:'類型', due:'期限',
   section:'分類', content:'內容', amount:'金額', per:'金額算法', name:'名稱', start:'出發日', days:'天數', people:'人數', home:'本國幣別', rates:'匯率' };
 var ROLE_LABEL = { edit:'可編輯', view:'只能看', admin:'管理' };
@@ -412,6 +435,22 @@ function spent(trip){
   return { bk: bk, total: total, by: by, byDay: byDay, unknown: unknown.filter(function(x,i,a){ return x && a.indexOf(x) === i; }) };
 }
 
+/** 把「09:30」「約12:15」「下午」「00:39（隔天）」換成一天中的分鐘數，用來依時間排序；看不出時間就回傳 null */
+function TIMEKEY(s) {
+  s = String(s || '');
+  if (!s.trim()) return null;
+  var m = /(\d{1,2})\s*[:：]\s*(\d{2})/.exec(s), v = null;
+  if (m) v = Number(m[1]) * 60 + Number(m[2]);
+  else {
+    var words = [['凌晨', 180], ['清晨', 360], ['早上', 480], ['上午', 540], ['中午', 720], ['午餐', 720], ['下午', 840],
+      ['傍晚', 1020], ['晚餐', 1110], ['晚上', 1140], ['深夜', 1380]];
+    for (var i = 0; i < words.length; i++) if (s.indexOf(words[i][0]) >= 0) { v = words[i][1]; break; }
+  }
+  if (v === null) return null;
+  if (/隔天|翌日|\+1|（\d{1,2}\/\d{1,2}）|\(\d{1,2}\/\d{1,2}\)/.test(s) && v < 720) v += 1440;
+  return v;
+}
+
 /** 一天的顯示順序：飯店（早上出發／退房）→ 行程、航班、入住卡（依順序）→ 飯店（晚上回去）。網站和試算表共用同一套規則 */
 function DAYENTRIES(items, bookings, day) {
   var nm = function (v) { var n = parseFloat(v); return isNaN(n) ? 0 : n; };
@@ -419,11 +458,18 @@ function DAYENTRIES(items, bookings, day) {
   var copy = function (a, b) { var o = {}, k; for (k in a) o[k] = a[k]; for (k in b) o[k] = b[k]; return o; };
   var mid = [], starts = [], ends = [];
   items.forEach(function (it, i) { if (nm(it.day) === day) mid.push({ it: it, o: nm(it.order), t: 0, i: i }); });
+  // 沒有指定位置的航班、入住卡：依時間放到對的位置（排在第一個比它晚的行程前面）
+  var timed = mid.map(function (x) { return { o: x.o, k: TIMEKEY(x.it.time) }; }).filter(function (x) { return x.k !== null; })
+    .sort(function (a, b) { return a.o - b.o; });
+  var byTime = function (k, dflt) {
+    if (k === null) return dflt;
+    for (var j = 0; j < timed.length; j++) if (timed[j].k > k) return timed[j].o - 0.5;
+    return dflt;
+  };
   bookings.forEach(function (b, i) {
     if (b.kind === '航班') {
       if (nm(b.day) !== day) return;
-      var hr = parseInt(String(b.dep || '').replace(/^[^\d]*/, ''), 10);
-      var o = !blank(b.order) ? nm(b.order) : (!isNaN(hr) && hr < 12 ? -1 : 1e9 - 1);
+      var fk = TIMEKEY(b.dep), o = !blank(b.order) ? nm(b.order) : byTime(fk, !timed.length && fk !== null && fk < 720 ? -1 : 1e9 - 1);
       mid.push({ it: { id: 'bk:' + b.id + ':fl', tripId: b.tripId, day: day, type: '交通', virtual: 'fl', bk: b, transport: b.name,
         title: [b.from, b.to].filter(function (x) { return x; }).join(' → '), time: b.dep, note: b.note, photos: b.photos }, o: o, t: 1, i: i });
       return;
@@ -432,7 +478,7 @@ function DAYENTRIES(items, bookings, day) {
     var inD = nm(b.inDay), outD = blank(b.outDay) ? inD + 1 : nm(b.outDay);
     var base = { tripId: b.tripId, day: day, type: '地點', bk: b, title: b.name, mapq: b.mapq || b.address };
     if (inD === day) mid.push({ it: copy(base, { id: 'bk:' + b.id + ':in', virtual: 'in', time: b.inTime, note: b.note, photos: b.photos }),
-      o: blank(b.order) ? 1e9 : nm(b.order), t: 2, i: i });
+      o: blank(b.order) ? byTime(TIMEKEY(b.inTime), 1e9) : nm(b.order), t: 2, i: i });
     if (inD < day && day <= outD) starts.push(copy(base, { id: 'bk:' + b.id + ':start', virtual: 'start', checkout: day === outD, time: day === outD ? b.outTime : '' }));
     if (inD < day && day < outD) ends.push(copy(base, { id: 'bk:' + b.id + ':end', virtual: 'end' }));
   });
@@ -445,7 +491,96 @@ function DAYENTRIES(items, bookings, day) {
   return starts.concat(list).concat(ends);
 }
 
+/** 依時間重新排序一天：有時間的格子排順序，沒寫時間的格子（例如移動）跟著前一格走 */
+function SORTBYTIME(entries) {
+  var mov = entries.filter(function (e) { return e.virtual !== 'start' && e.virtual !== 'end'; });
+  var blocks = [], cur = { k: -1, items: [], i: -1 };
+  mov.forEach(function (e, i) {
+    var k = TIMEKEY(e.time);
+    if (k !== null) { blocks.push(cur); cur = { k: k, items: [e], i: i }; }
+    else cur.items.push(e);
+  });
+  blocks.push(cur);
+  blocks.sort(function (a, b) { return (a.k - b.k) || (a.i - b.i); });
+  var out = [];
+  blocks.forEach(function (b) { out = out.concat(b.items); });
+  return out;
+}
+
 function dayEntries(t, day){ return DAYENTRIES(itemsOf(t.id), rowsOf('bookings', t.id), day); }
+function movableEntries(t, day){ return dayEntries(t, day).filter(function(e){ return e.virtual !== 'start' && e.virtual !== 'end'; }); }
+function orderUpdates(t, day, seq){
+  var updates = [];
+  seq.forEach(function(e, k){
+    var order = (k + 1) * 10;
+    if (!e.virtual) { e.order = order; updates.push({ id:e.id, day:day, order:order }); return; }
+    var b = e.bk;
+    if (e.virtual === 'in' && (b.order === '' || b.order === null || b.order === undefined) && k === seq.length - 1) return;
+    b.order = order; updates.push({ id:e.id, day:day, order:order });
+  });
+  return updates;
+}
+/** 存檔後：這一格的時間如果跟前後的時間對不上，就自動移到對的位置（其他格子不動） */
+function placeByTime(t, day, id){
+  var list = movableEntries(t, day), me = list.filter(function(e){ return e.id === id; })[0];
+  if (!me) return Promise.resolve();
+  var k = TIMEKEY(me.time); if (k === null) return Promise.resolve();
+  var idx = list.indexOf(me), prev = null, next = null, i;
+  for (i = idx - 1; i >= 0; i--) if (TIMEKEY(list[i].time) !== null) { prev = TIMEKEY(list[i].time); break; }
+  for (i = idx + 1; i < list.length; i++) if (TIMEKEY(list[i].time) !== null) { next = TIMEKEY(list[i].time); break; }
+  if ((prev === null || prev <= k) && (next === null || next >= k)) return Promise.resolve();
+  var others = list.filter(function(e){ return e !== me; }), at = others.length;
+  for (i = 0; i < others.length; i++) { var kk = TIMEKEY(others[i].time); if (kk !== null && kk > k) { at = i; break; } }
+  others.splice(at, 0, me);
+  return mutate('saveOrder', { updates:orderUpdates(t, day, others) }).then(function(){ toast('已依時間移到 ' + (me.time || '') + ' 的位置'); });
+}
+function sortDayByTime(t, day){
+  var list = movableEntries(t, day), sorted = SORTBYTIME(dayEntries(t, day));
+  if (sorted.map(function(e){ return e.id; }).join() === list.map(function(e){ return e.id; }).join()) { toast('已經是照時間排好的'); return; }
+  mutate('saveOrder', { updates:orderUpdates(t, day, sorted) }).then(function(){ toast('已依時間重新排序'); });
+}
+var WEEK_ORDER = '一二三四五六日';
+/** 從營業時間的多行文字裡，挑出符合這天星期幾的那一行 */
+function hoursForDay(hours, wd){
+  var lines = String(hours || '').split('\n').map(function(x){ return x.trim(); }).filter(String);
+  if (!lines.length) return '';
+  var spec = function(line){
+    var set = '', m, re = /[週周星期]+([一二三四五六日天])\s*(?:[～~\-–至到]\s*[週周星期]*([一二三四五六日天]))?/g;
+    while ((m = re.exec(line))) {
+      var a = WEEK_ORDER.indexOf(m[1] === '天' ? '日' : m[1]);
+      if (m[2]) { var b = WEEK_ORDER.indexOf(m[2] === '天' ? '日' : m[2]); for (var x = a; x <= b; x++) set += WEEK_ORDER[x]; }
+      else { set += WEEK_ORDER[a]; var rest = line.slice(re.lastIndex).match(/^[、,，\s]*([一二三四五六日]+)/); if (rest) set += rest[1]; }
+    }
+    if (/平日/.test(line)) set += '一二三四五';
+    if (/假日|週末|周末/.test(line)) set += '六日';
+    if (/每天|每日|全年/.test(line)) set += WEEK_ORDER;
+    return set;
+  };
+  var hit = wd ? lines.filter(function(l){ return spec(l).indexOf(wd) >= 0; })[0] : null;
+  if (hit) return hit;
+  var plain = lines.filter(function(l){ return !spec(l); })[0];
+  return plain || lines.join(' / ');
+}
+function weekdayOf(t, day){ var d = dayDate(t, day); return d ? '日一二三四五六'.charAt(d.getDay()) : ''; }
+function membersOf(t){ return String(t.members || '').split(/[,，、\s]+/).map(function(x){ return x.trim(); }).filter(String); }
+function payerList(t){
+  var list = membersOf(t);
+  rowsOf('expenses', t.id).concat(rowsOf('bookings', t.id)).forEach(function(e){ if (e.payer && list.indexOf(e.payer) < 0) list.push(e.payer); });
+  return list;
+}
+function payerFields(t, rec){
+  var dlId = 'payers-' + Math.random().toString(36).slice(2, 7);
+  var payer = inp(rec.payer, 'text', { list:dlId, placeholder:'例：Evelyn', autocomplete:'off' });
+  var dl = h('datalist', { id:dlId }, payerList(t).map(function(p){ return h('option', { value:p }); }));
+  var settled = h('input', { type:'checkbox', checked:!!rec.settled, style:'width:auto' });
+  return { payer:payer, settled:settled, el:h('div', { class:'two' }, field('誰付的（可不填）', h('div', null, payer, dl)),
+    h('label', { class:'field', style:'display:flex;gap:8px;align-items:center;padding-top:22px' }, settled, h('span', { style:'margin:0', text:'已結清' }))) };
+}
+function payerText(e){
+  if (!e.payer) return '';
+  return e.payer + ' 付' + (e.settled ? '・✅ 已結清' : '・⏳ 未結清');
+}
+
 function nightsOf(b){ return (b.outDay === '' || b.outDay === null || b.outDay === undefined) ? 1 : Math.max(1, num(b.outDay) - num(b.inDay)); }
 function bookingCat(b){ return b.kind === '航班' ? '機票' : '住宿'; }
 
@@ -616,7 +751,11 @@ function renderTrip(app){
   add(app, top);
   var w = h('div', { class:'wrap' });
   banners(w);
-  if (t.template) add(w, h('div', { class:'viewer', text:'📋 這是公版：新增旅程時選它，就會帶入這裡的行程、待辦、資訊和花費項目。在這裡修改只影響之後新建的旅程。' }));
+  if (t.template) add(w, h('div', { class:'viewer' },
+    h('div', { text:canEdit() ? '📋 這是公版：新增旅程時選它，就會帶入這裡的內容。按下面的按鈕可以傳連結給朋友，他能瀏覽，也能複製成自己的公版。'
+      : '📋 這是朋友分享的公版。複製一份就變成你自己的，可以隨意修改，新增旅程時也能選它。' }),
+    h('button', { class:canEdit() ? 'ghost' : 'primary', style:'width:100%;margin-top:8px', onclick:function(){ canEdit() ? shareDialog(t) : copyTemplateDialog(t); },
+      text:canEdit() ? '🔗 分享給朋友' : '📋 複製成我的公版' })));
   if (S.tab === 'plan') renderPlan(t, w, top);
   else if (S.tab === 'spend') renderSpend(t, w);
   else if (S.tab === 'todo') renderTodo(t, w);
@@ -649,7 +788,7 @@ function renderPlan(t, w, top){
 }
 function daySection(t, day, list){
   var head = h('div', { class:'day-head' }, h('h3', { text:dayLabel(t, day) }),
-    h('button', { class:'mini', title:'地圖與路線', onclick:function(){ dayMenu(t, day, list); }, text:'🗺 地圖' }));
+    h('button', { class:'mini', title:'地圖、路線、排序', onclick:function(){ dayMenu(t, day, list); }, text:'🗺 地圖／排序' }));
   var sec = h('div', { class:'day-sec', id:'day-' + day, 'data-day':String(day) }, head);
   add(sec, dayNotesBlock(t, day));
   if (!list.length) add(sec, h('div', { class:'small', style:'margin:0 4px 8px', text:'（尚未安排）' }));
@@ -787,11 +926,15 @@ function placeCard(t, it, pos){
   meta.push(h('a', { href:mapOpen(it), target:'_blank', rel:'noopener', onclick:function(e){ e.stopPropagation(); }, text:'📍 地圖' }));
   if (it.transport && !it.type) meta.push(h('span', { text:transIcon(it.transport) + ' ' + it.transport + (it.duration ? '・' + it.duration : '') }));
   var c = costText(t, it); if (c) meta.push(h('span', { text:'💶 ' + c }));
+  var wd = weekdayOf(t, num(it.day)), isClosed = wd && String(it.closed || '').indexOf(wd) >= 0;
+  var hrs = it.hours ? hoursForDay(it.hours, wd) : '';
   return h('div', { class:'card item' + (canEdit() ? ' clickable' : ''), 'data-id':it.id, onclick:canEdit() ? function(){ editItem(t, it); } : null },
     h('div', { class:'time', text:it.time || '' }),
     h('div', { class:'body' },
       h('div', { class:'title', text:placeName(it) || '（未命名）' }),
       h('div', { class:'meta' }, meta),
+      isClosed ? h('div', { class:'closed-warn', text:'⚠️ 這天（週' + wd + '）公休' }) : null,
+      hrs && !isClosed ? h('div', { class:'hours', text:'🕘 ' + hrs }) : null,
       it.note ? h('div', { class:'note' }, linkify(it.note)) : null,
       photoStrip(it.photos)),
     moveButtons(pos));
@@ -814,12 +957,12 @@ function hotelCard(t, it, pos){
 }
 function flightCard(t, it, pos){
   var b = it.bk;
-  var main = [[b.dep, b.arr].filter(String).join(' → '), b.name || '航班'].filter(String).join('・');
-  return h('div', { class:'conn flight' + (canEdit() ? ' clickable' : ''), 'data-id':it.id, onclick:canEdit() ? function(){ editBooking(t, b); } : null },
-    h('div', { class:'ic', text:'✈️' }),
-    h('div', { class:'cbody' },
-      h('div', { class:'cmain', text:main }),
-      it.title ? h('div', { text:it.title }) : null,
+  return h('div', { class:'card flight-card' + (canEdit() ? ' clickable' : ''), 'data-id':it.id, onclick:canEdit() ? function(){ editBooking(t, b); } : null },
+    h('div', { class:'fbody' },
+      h('div', { class:'fhead' }, h('span', { class:'fbadge', text:'✈️ 航班' }), h('span', { class:'fname', text:b.name || '' })),
+      h('div', { class:'ftimes' + (String(b.dep || '').length + String(b.arr || '').length > 14 ? ' long' : '') }, h('b', { text:b.dep || '—' }), h('span', { class:'farrow', text:'→' }), h('b', { text:b.arr || '—' })),
+      it.title ? h('div', { class:'froute', text:it.title }) : null,
+      b.dur ? h('div', { class:'fdur', text:'🕒 飛行 ' + b.dur }) : null,
       b.note ? h('div', { class:'cnote' }, linkify(b.note)) : null,
       photoStrip(b.photos)),
     moveButtons(pos));
@@ -860,11 +1003,13 @@ function moveItem(list, i, dir){
 
 function dayMenu(t, day, list){
   var places = list.filter(function(it){ return effType(it) === '地點'; });
-  var close = modal(dayLabel(t, day) + '｜地圖', h('div', null,
+  var close = modal(dayLabel(t, day) + '｜地圖與排序', h('div', null,
     places.length >= 2 ? h('a', { class:'menu-btn', href:mapsDir(places.map(mapQuery)), target:'_blank', rel:'noopener', style:'text-decoration:none;color:inherit', text:'🗺 在 Google 地圖看這天的路線（' + places.length + ' 個地點）' })
       : h('div', { class:'small', style:'padding:8px 0', text:'這天至少要有 2 個「地點」才能看路線。' }),
     canEdit() && places.length >= 4 ? h('button', { class:'menu-btn', onclick:function(){ close(); planDialog(t, day, true); }, text:'⚡ 自動排序景點＋計算移動時間' }) : null,
     canEdit() && places.length >= 2 ? h('button', { class:'menu-btn', onclick:function(){ close(); planDialog(t, day, false); }, text:'⏱ 只計算移動時間（不改順序）' }) : null,
+    canEdit() ? h('button', { class:'menu-btn', onclick:function(){ close(); sortDayByTime(t, day); }, text:'🕐 依我打的時間重新排序' }) : null,
+    canEdit() ? h('div', { class:'small', style:'margin:-2px 0 8px', text:'沒寫時間的格子（例如移動）會跟著前一格。跨時區的飛行日可能排錯，排完可以再拖曳調整。' }) : null,
     h('div', { class:'small', style:'margin-top:8px', text:'小提醒：地點名稱是中文時，Google 可能找錯地方。點地點卡片，在「地圖搜尋」填英文或當地名稱會最準。' })),
     function(c){ return [h('span', { class:'sp' }), h('button', { class:'ghost', onclick:c, text:'關閉' })]; });
 }
@@ -902,6 +1047,46 @@ function planDialog(t, day, optimize){
 }
 
 /* --- 花費分頁 --- */
+/* 分帳：誰付了多少、還沒結清的要怎麼互相轉 */
+function settleSection(t, w){
+  var all = rowsOf('expenses', t.id).map(function(e){ return { e:e, key:'expenses' }; })
+    .concat(rowsOf('bookings', t.id).map(function(b){ return { e:b, key:'bookings' }; }))
+    .filter(function(x){ return x.e.payer && x.e.amount !== '' && x.e.amount !== null; });
+  if (!all.length) return;
+  var home = t.home || 'TWD', mem = membersOf(t), paidBy = {}, bal = {}, open = [];
+  all.forEach(function(x){
+    var v = expTotal(t, x.e); if (v === null) return;
+    paidBy[x.e.payer] = (paidBy[x.e.payer] || 0) + v;
+    if (x.e.settled) return;
+    open.push(x);
+    var group = mem.length ? mem : [x.e.payer];
+    bal[x.e.payer] = (bal[x.e.payer] || 0) + v;
+    group.forEach(function(m){ bal[m] = (bal[m] || 0) - v / group.length; });
+  });
+  var box = h('div', { class:'card', style:'padding:12px 14px' });
+  add(box, h('div', { class:'small', text:'各自付了（含已結清）' }));
+  Object.keys(paidBy).forEach(function(p){ add(box, h('div', { class:'row', style:'padding:4px 0' }, h('div', { class:'grow', text:p }), h('div', { class:'r', text:home + ' ' + fmt(paidBy[p]) }))); });
+  if (!open.length) add(box, h('div', { class:'small', style:'margin-top:6px', text:'✅ 全部都結清了' }));
+  else if (!mem.length) add(box, h('div', { class:'small', style:'margin-top:6px;color:var(--warn)', text:'到「⋯ → 編輯旅程設定」填「成員」，就會幫你算誰該給誰多少（平均分攤）。' }));
+  else {
+    var cred = [], debt = [];
+    Object.keys(bal).forEach(function(p){ var v = Math.round(bal[p]); if (v > 0) cred.push({ p:p, v:v }); else if (v < 0) debt.push({ p:p, v:-v }); });
+    add(box, h('div', { class:'small', style:'margin-top:8px', text:'未結清 ' + open.length + ' 筆，平均分給 ' + mem.length + ' 人：' }));
+    var moves = 0;
+    while (cred.length && debt.length) {
+      var c = cred[0], d = debt[0], v = Math.min(c.v, d.v);
+      if (v > 0) { add(box, h('div', { class:'settle', text:d.p + ' → ' + c.p + '　' + home + ' ' + fmt(v) })); moves++; }
+      c.v -= v; d.v -= v; if (c.v <= 0) cred.shift(); if (d.v <= 0) debt.shift();
+    }
+    if (!moves) add(box, h('div', { class:'small', text:'剛好打平，不用互相轉帳' }));
+    if (canEdit()) add(box, h('button', { class:'ghost', style:'width:100%;margin-top:10px', onclick:function(){
+      confirmBox('把未結清的 ' + open.length + ' 筆都標成「已結清」？', '標為已結清', function(){
+        mutate('applyChanges', { changes:open.map(function(x){ return { op:'update', type:x.key, id:x.e.id, data:{ settled:true } }; }) }).then(function(){ toast('已全部結清'); });
+      }); }, text:'✅ 已經轉完帳，全部標為已結清' }));
+  }
+  add(w, h('div', { class:'sec-title', text:'分帳' }));
+  add(w, box);
+}
 function renderSpend(t, w){
   var sp = spent(t), home = t.home || 'TWD';
   var head = h('div', { class:'card', style:'padding:16px;margin-top:14px' },
@@ -911,6 +1096,7 @@ function renderSpend(t, w){
   if (sp.unknown.length) add(head, h('div', { class:'small', style:'color:var(--warn);margin-top:4px', text:'沒有設定匯率的幣別：' + sp.unknown.join('、') + '，這些金額沒算進去。' }));
   add(w, head);
   if (canEdit()) add(w, h('button', { class:'primary', style:'width:100%;margin-top:10px', onclick:function(){ editExpense(t, null); }, text:'＋ 記一筆花費' }));
+  settleSection(t, w);
 
   var r = rates(t), curs = Object.keys(r);
   if (!S.conv.from || curs.indexOf(S.conv.from) < 0) S.conv.from = curs[1] || curs[0];
@@ -956,6 +1142,7 @@ function renderSpend(t, w){
       add(list, h('div', { class:'row' + (canEdit() ? ' clickable' : ''), onclick:canEdit() ? function(){ editExpense(t, e); } : null },
         h('div', { class:'grow' }, h('div', { text:e.title || '（未命名）' }),
           h('div', { class:'small', text:[e.category, amountText(t, e)].filter(String).join('・') }),
+          e.payer ? h('div', { class:'small' + (e.settled ? '' : ' unsettled'), text:payerText(e) }) : null,
           e.note ? h('div', { class:'enote' }, linkify(e.note)) : null),
         h('div', { class:'r' + (blank ? ' small' : ''), text:blank ? '未填' : (v === null ? '?' : fmt(v)) })));
     });
@@ -969,7 +1156,8 @@ function renderSpend(t, w){
       var v = expTotal(t, b);
       add(lb, h('div', { class:'row' + (canEdit() ? ' clickable' : ''), onclick:canEdit() ? function(){ editBooking(t, b); } : null },
         h('div', { class:'grow' }, h('div', { text:(b.kind === '航班' ? '✈️ ' : '🏨 ') + (b.name || '') }),
-          h('div', { class:'small', text:[b.kind === '航班' ? dayLabel(t, num(b.day), true) : (dayLabel(t, num(b.inDay), true) + '・' + nightsOf(b) + ' 晚'), amountText(t, b)].join('・') })),
+          h('div', { class:'small', text:[b.kind === '航班' ? dayLabel(t, num(b.day), true) : (dayLabel(t, num(b.inDay), true) + '・' + nightsOf(b) + ' 晚'), amountText(t, b)].join('・') }),
+          b.payer ? h('div', { class:'small' + (b.settled ? '' : ' unsettled'), text:payerText(b) }) : null),
         h('div', { class:'r', text:v === null ? '?' : fmt(v) })));
     });
     if (bks.length > paid.length) add(lb, h('div', { class:'row small', text:'還有 ' + (bks.length - paid.length) + ' 筆住宿／航班沒填金額（到「資訊」填）' }));
@@ -1008,7 +1196,7 @@ function renderTodo(t, w){
 function bookingInfoRow(t, b){
   var lines = [];
   if (b.kind === '航班') {
-    lines.push(dayLabel(t, num(b.day), true) + '　' + [b.dep, b.arr].filter(String).join(' → '));
+    lines.push(dayLabel(t, num(b.day), true) + '　' + [b.dep, b.arr].filter(String).join(' → ') + (b.dur ? '（飛行 ' + b.dur + '）' : ''));
     if (b.from || b.to) lines.push([b.from, b.to].filter(String).join(' → '));
   } else {
     lines.push('入住 ' + dayLabel(t, num(b.inDay), true) + (b.inTime ? ' ' + b.inTime : '') + '　→　退房 ' +
@@ -1019,7 +1207,7 @@ function bookingInfoRow(t, b){
     h('div', { class:'c', text:lines.join('\n') }),
     b.address ? h('div', { class:'c' }, h('a', { href:mapOpen({ mapq:b.mapq || b.address, title:b.name }), target:'_blank', rel:'noopener', text:'📍 ' + b.address })) : (b.mapq ? h('div', { class:'c' }, h('a', { href:mapOpen({ mapq:b.mapq, title:b.name }), target:'_blank', rel:'noopener', text:'📍 地圖' })) : null),
     b.phone ? h('div', { class:'c' }, h('a', { href:'tel:' + String(b.phone).replace(/[^\d+]/g, ''), text:'📞 ' + b.phone })) : null,
-    b.amount !== '' && b.amount !== null ? h('div', { class:'c', text:'💳 ' + amountText(t, b) }) : null,
+    b.amount !== '' && b.amount !== null ? h('div', { class:'c', text:'💳 ' + amountText(t, b) + (b.payer ? '・' + payerText(b) : '') }) : null,
     b.note ? h('div', { class:'c' }, richText(b.note)) : null,
     photoStrip(b.photos));
 }
@@ -1130,15 +1318,37 @@ function photoEditor(v){
 function photoBusy(pe){ if (pe.busy()) { toast('圖片還在上傳，請稍等'); return true; } return false; }
 
 /* ===== 彈出視窗與表單 ===== */
+var scrollLocks = 0, lockedY = 0;
+function lockScroll(){
+  if (scrollLocks++ > 0) return;
+  lockedY = window.scrollY;
+  var b = document.body.style; b.position = 'fixed'; b.top = -lockedY + 'px'; b.left = '0'; b.right = '0'; b.width = '100%';
+}
+function unlockScroll(){
+  if (scrollLocks === 0 || --scrollLocks > 0) return;
+  var b = document.body.style; b.position = ''; b.top = ''; b.left = ''; b.right = ''; b.width = '';
+  window.scrollTo(0, lockedY);
+}
 function modal(title, content, buttons, opts){
   // 只有「按下」和「放開」都在視窗外面才關閉（在格子裡選取文字拖到外面不會關掉）
   var downOutside = false;
   var mask = h('div', { class:'mask', onpointerdown:function(e){ downOutside = e.target === mask; },
     onclick:function(e){ if (e.target === mask && downOutside) close(); downOutside = false; } });
   var closed = false;
-  function close(){ if (mask.parentNode) mask.parentNode.removeChild(mask); if (!closed) { closed = true; if (opts && opts.onClose) opts.onClose(); } }
+  var cleanup = function(){};
+  function close(){ if (mask.parentNode) mask.parentNode.removeChild(mask); if (!closed) { closed = true; cleanup(); if (opts && opts.onClose) opts.onClose(); } }
   add(mask, h('div', { class:'sheet' }, h('h3', { text:title }), content, buttons ? h('div', { class:'btns' }, buttons(close)) : null));
   document.body.appendChild(mask);
+  lockScroll();
+  // iPhone 鍵盤打開時：讓視窗跟著可見範圍，避免打字的游標跑掉
+  var vv = window.visualViewport;
+  var fit = function(){ if (!vv) return; mask.style.top = vv.offsetTop + 'px'; mask.style.height = vv.height + 'px'; mask.style.bottom = 'auto'; };
+  if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit(); }
+  mask.addEventListener('focusin', function(e){
+    var el = e.target; if (!/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+    setTimeout(function(){ fit(); if (el.scrollIntoView) el.scrollIntoView({ block:'nearest' }); }, 320);
+  });
+  cleanup = function(){ if (vv) { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); } unlockScroll(); };
   Array.prototype.forEach.call(mask.querySelectorAll('textarea:not(.export)'), function(ta){
     var grow = function(){ ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, window.innerHeight * 0.45) + 'px'; };
     ta.addEventListener('input', grow); setTimeout(grow, 0);
@@ -1195,7 +1405,8 @@ function editItem(t, it){
     mapq: inp(it.mapq, 'text', { placeholder:'例：https://maps.app.goo.gl/… 或 Dolac Market, Zagreb', autocapitalize:'off', spellcheck:'false' }),
     transport: inp(it.transport, 'text', { placeholder:'例：步行、巴士、火車、飛機' }), duration: inp(it.duration, 'text', { placeholder:'例：約15分、約2h' }),
     cost: inp(it.cost, 'number', { inputmode:'decimal', step:'any' }), currency: curSelect(t, it.currency),
-    category: sel(it.category || '', [['','（不分類）']].concat(CATS)), note: h('textarea', { value:it.note || '' })
+    category: sel(it.category || '', [['','（不分類）']].concat(CATS)), note: h('textarea', { value:it.note || '' }),
+    hours: h('textarea', { value:it.hours || '', rows:'2', placeholder:'例：每天 08:00–16:00\n不同天不同時間就分行寫：\n週一～五 09:00–17:00\n週六日 10:00–15:00' })
   };
   var seg = h('div', { class:'seg' });
   var body = h('div');
@@ -1216,6 +1427,9 @@ function editItem(t, it){
       add(body, field('地點名稱', f.title));
       add(body, field('Google 地圖位置（可貼連結、地址或英文名稱）', f.mapq));
       add(body, h('p', { class:'small', style:'margin:-6px 0 10px', text:'最準的方法：在 Google 地圖 App 打開這個地點 → 分享 → 複製連結，貼到這裡。只填中文名稱時，Google 有時會找錯或找不到。' }));
+      add(body, field('營業／開放時間（可不填）', f.hours));
+      add(body, h('p', { class:'small', style:'margin:-6px 0 10px', text:'每天一樣就寫一行；不同天不同時間就分行，開頭寫「週一～五」「週六日」「平日」「假日」「週日」，行程那天會自動顯示對應的那一行。' }));
+      add(body, field('公休日（點選，那天的行程會出現紅色提醒）', closedPicker));
     } else {
       add(body, h('div', { class:'two' }, field('交通方式', f.transport), field('車程', f.duration)));
       add(body, field('路線說明（可不填，例：Zagreb → 十六湖）', f.title));
@@ -1225,6 +1439,17 @@ function editItem(t, it){
     add(body, field('圖片（例：景點照片、車票截圖）', pe.el));
   }
   var pe = photoEditor(it.photos);
+  var closed = String(it.closed || '');
+  var closedPicker = h('div', { class:'wkpick' });
+  (function drawClosed(){
+    closedPicker.textContent = '';
+    WEEK_ORDER.split('').forEach(function(c){
+      add(closedPicker, h('button', { type:'button', class:closed.indexOf(c) >= 0 ? 'on' : '', onclick:function(){
+        closed = closed.indexOf(c) >= 0 ? closed.replace(c, '') : WEEK_ORDER.split('').filter(function(x){ return x === c || closed.indexOf(x) >= 0; }).join('');
+        drawClosed();
+      }, text:c }));
+    });
+  })();
   draw();
   modal(isNew ? '新增' : '編輯', h('div', null, seg, body), function(close){ return [
     isNew ? null : delBtn(placeName(it) || it.transport, close, function(){ mutate('remove', { key:'items', id:it.id }); }),
@@ -1240,13 +1465,19 @@ function editItem(t, it){
       var rec = { id:it.id || '', day:day, type:type, time:intro ? '' : f.time.value.trim(), title:f.title.value.trim(),
         transport:type === '交通' ? f.transport.value.trim() : '', duration:type === '交通' ? f.duration.value.trim() : '',
         mapq:type === '地點' ? f.mapq.value.trim() : '',
+        hours:type === '地點' ? f.hours.value.trim() : '', closed:type === '地點' ? closed : '',
         cost:intro || f.cost.value === '' ? '' : num(f.cost.value), currency:intro || f.cost.value === '' ? '' : f.currency.value,
         category:intro ? '' : type === '交通' ? (f.cost.value === '' ? '' : '交通') : f.category.value, note:f.note.value, photos:pe.commit() };
       if (isNew || num(it.day) !== day) {
         var same = itemsOf(t.id).filter(function(x){ return num(x.day) === day && x.id !== it.id; });
         rec.order = (same.length ? num(same[same.length - 1].order) : 0) + 10;
       } else rec.order = it.order;
-      close(); mutate('save', { key:'items', rec:rec });
+      close();
+      var beforeIds = itemsOf(t.id).map(function(x){ return x.id; });
+      mutate('save', { key:'items', rec:rec }).then(function(){
+        var id = rec.id || (itemsOf(t.id).filter(function(x){ return beforeIds.indexOf(x.id) < 0; })[0] || {}).id;
+        if (id && rec.time) return placeByTime(t, day, id);
+      });
     }, text:'儲存' }) ]; }, { onClose:function(){ pe.finish(); } });
 }
 
@@ -1270,6 +1501,7 @@ function editExpense(t, e){
   var f = { day: sel(e.day !== undefined && e.day !== '' ? e.day : todayDay(t), dayOpts), title: inp(e.title, 'text', { placeholder:'例：十六湖門票、晚餐' }),
     amount: inp(e.amount, 'number', { inputmode:'decimal', step:'any' }), currency: curSelect(t, e.currency || (Object.keys(rates(t))[1] || t.home)),
     category: sel(e.category || '餐飲', CATS), note: h('textarea', { value:e.note || '', rows:'2', placeholder:'可以換行，例：\n刷信用卡\n含早餐' }) };
+  var pf = payerFields(t, e);
   var per = e.per === '每人' ? '每人' : '合計', n = people(t), home = t.home || 'TWD';
   var preview = h('div', { class:'small', style:'margin:-4px 0 10px' });
   var seg = h('div', { class:'seg' }), amtLabel = h('span');
@@ -1291,13 +1523,14 @@ function editExpense(t, e){
   f.amount.addEventListener('input', pv); f.currency.addEventListener('change', pv); pv();
   var amtField = h('label', { class:'field' }, amtLabel, f.amount);
   modal(isNew ? '記一筆花費' : '編輯花費', h('div', null, field('項目', f.title), h('div', { class:'two' }, field('日期', f.day), field('類別', f.category)),
-    n > 1 ? seg : null, h('div', { class:'two' }, amtField, field('幣別', f.currency)), preview, field('備註', f.note)), function(close){ return [
+    n > 1 ? seg : null,
+    h('div', { class:'two' }, amtField, field('幣別', f.currency)), preview, pf.el, field('備註', f.note)), function(close){ return [
     isNew ? null : delBtn(e.title, close, function(){ mutate('remove', { key:'expenses', id:e.id }); }),
     h('span', { class:'sp' }), h('button', { class:'ghost', onclick:close, text:'取消' }),
     h('button', { class:'primary', onclick:function(){
       if (!f.title.value.trim()) { toast('請填項目'); return; }
       close(); mutate('save', { key:'expenses', rec:{ id:e.id || '', day:num(f.day.value), title:f.title.value.trim(), amount:f.amount.value === '' ? '' : num(f.amount.value),
-        currency:f.currency.value, per:per, category:f.category.value, note:f.note.value.trim() } });
+        currency:f.currency.value, per:per, category:f.category.value, note:f.note.value.trim(), payer:pf.payer.value.trim(), settled:pf.settled.checked } });
     }, text:'儲存' }) ]; });
 }
 
@@ -1337,6 +1570,7 @@ function editBooking(t, b){
     outDay: sel(b.outDay !== undefined && b.outDay !== '' ? b.outDay : num(dflIn) + 1, opts), outTime: inp(b.outTime, 'text', { placeholder:'例：11:00' }),
     day: sel(b.day !== undefined && b.day !== '' ? b.day : (todayDay(t) || 1), opts),
     dep: inp(b.dep, 'text', { placeholder:'例：23:30' }), arr: inp(b.arr, 'text', { placeholder:'例：隔天 05:40' }),
+    dur: inp(b.dur, 'text', { placeholder:'例：10h45（機票上有寫）' }),
     from: inp(b.from, 'text', { placeholder:'例：台北（桃園 T2）' }), to: inp(b.to, 'text', { placeholder:'例：溫哥華' }),
     amount: inp(b.amount, 'number', { inputmode:'decimal', step:'any', placeholder:'訂好再填' }), currency: curSelect(t, b.currency),
     note: h('textarea', { value:b.note || '', placeholder:hotel ? '例：含早餐、15:00 後入住、押金€350' : '例：座位 61A/61B、含 2 件託運' })
@@ -1347,6 +1581,7 @@ function editBooking(t, b){
     add(seg, h('button', { type:'button', class:per === x[0] ? 'on' : '', onclick:function(){ per = x[0]; drawSeg(); }, text:x[1] })); }); }
   drawSeg();
   var pe = photoEditor(b.photos);
+  var pf = payerFields(t, b);
   var parts = hotel ? [
     field('飯店名稱', f.name),
     h('div', { class:'two' }, field('入住', f.inDay), field('入住時間（可不填）', f.inTime)),
@@ -1357,11 +1592,11 @@ function editBooking(t, b){
     field('航班（航空公司＋班號）', f.name),
     h('div', { class:'two' }, field('出發日', f.day), field('起飛時間', f.dep)),
     h('div', { class:'two' }, field('出發地', f.from), field('目的地', f.to)),
-    field('抵達時間', f.arr)
+    h('div', { class:'two' }, field('抵達時間', f.arr), field('飛行時間', f.dur))
   ];
   parts = parts.concat([
     n > 1 ? seg : null,
-    h('div', { class:'two' }, field('金額（有填就自動算進花費）', f.amount), field('幣別', f.currency)),
+    h('div', { class:'two' }, field('金額（有填就自動算進花費）', f.amount), field('幣別', f.currency)), pf.el,
     field('備註', f.note), field('圖片（例：訂房確認、登機證）', pe.el),
     h('p', { class:'small', text:hotel ? '行程頁會自動在入住那天、每天最後一格和隔天第一格顯示這間飯店；入住卡可以拖到當天其他位置。' : '行程頁會自動在出發那天顯示這班飛機，可以拖曳調整位置。' })
   ]);
@@ -1373,16 +1608,23 @@ function editBooking(t, b){
       if (!f.name.value.trim()) { toast(hotel ? '請填飯店名稱' : '請填航班'); return; }
       if (hotel && num(f.outDay.value) <= num(f.inDay.value)) { toast('退房要在入住之後'); return; }
       var rec = { id:b.id || '', kind:hotel ? '住宿' : '航班', name:f.name.value.trim(), note:f.note.value, photos:pe.commit(),
-        amount:f.amount.value === '' ? '' : num(f.amount.value), currency:f.currency.value, per:per };
+        amount:f.amount.value === '' ? '' : num(f.amount.value), currency:f.currency.value, per:per, payer:pf.payer.value.trim(), settled:pf.settled.checked };
       if (hotel) {
         rec.inDay = num(f.inDay.value); rec.outDay = num(f.outDay.value); rec.inTime = f.inTime.value.trim(); rec.outTime = f.outTime.value.trim();
         rec.mapq = f.mapq.value.trim(); rec.address = f.address.value.trim(); rec.phone = f.phone.value.trim();
         if (!isNew && num(b.inDay) !== rec.inDay) rec.order = '';
       } else {
-        rec.day = num(f.day.value); rec.dep = f.dep.value.trim(); rec.arr = f.arr.value.trim(); rec.from = f.from.value.trim(); rec.to = f.to.value.trim();
+        rec.day = num(f.day.value); rec.dep = f.dep.value.trim(); rec.arr = f.arr.value.trim(); rec.from = f.from.value.trim(); rec.to = f.to.value.trim(); rec.dur = f.dur.value.trim();
         if (!isNew && num(b.day) !== rec.day) rec.order = '';
       }
-      close(); mutate('save', { key:'bookings', rec:rec });
+      close();
+      var before = rowsOf('bookings', t.id).map(function(x){ return x.id; });
+      mutate('save', { key:'bookings', rec:rec }).then(function(){
+        var id = rec.id || (rowsOf('bookings', t.id).filter(function(x){ return before.indexOf(x.id) < 0; })[0] || {}).id;
+        if (!id) return;
+        var nb = rowsOf('bookings', t.id).filter(function(x){ return x.id === id; })[0];
+        if (nb && nb.order !== '' && nb.order !== null) return placeByTime(t, hotel ? num(nb.inDay) : num(nb.day), 'bk:' + id + (hotel ? ':in' : ':fl'));
+      });
     }, text:'儲存' }) ]; }, { onClose:function(){ pe.finish(); } });
 }
 
@@ -1416,15 +1658,16 @@ function editInfo(t, r, asNew){
 function tripFields(t){
   return { name: inp(t.name, 'text', { placeholder:'例：京都賞楓 2027' }), start: inp(t.start, 'date'), days: inp(t.days, 'number', { inputmode:'numeric', min:'1' }),
     people: inp(t.people, 'number', { inputmode:'numeric', min:'1' }), home: inp(t.home || 'TWD', 'text'),
-    rates: inp(t.rates, 'text', { placeholder:'例：EUR=37.2, JPY=0.21' }), note: inp(t.note) };
+    rates: inp(t.rates, 'text', { placeholder:'例：EUR=37.2, JPY=0.21' }), note: inp(t.note),
+    members: inp(t.members, 'text', { placeholder:'例：Evelyn, 小明（分帳用，逗號分開）' }) };
 }
 function tripParts(f){
   return [field('旅程名稱', f.name), h('div', { class:'two' }, field('出發日', f.start), field('天數', f.days), field('人數', f.people)),
-    h('div', { class:'two' }, field('本國幣別', f.home), field('匯率（1 外幣 = ? 本國幣）', f.rates)), field('備註（例：去哪些國家）', f.note)];
+    h('div', { class:'two' }, field('本國幣別', f.home), field('匯率（1 外幣 = ? 本國幣）', f.rates)), field('成員（分帳用，可不填）', f.members), field('備註（例：去哪些國家）', f.note)];
 }
 function tripRec(f){
   return { name:f.name.value.trim(), start:f.start.value, days:Math.max(1, num(f.days.value) || 1), people:Math.max(1, num(f.people.value) || 1),
-    home:(f.home.value.trim() || 'TWD').toUpperCase(), rates:f.rates.value.trim(), note:f.note.value.trim() };
+    home:(f.home.value.trim() || 'TWD').toUpperCase(), rates:f.rates.value.trim(), note:f.note.value.trim(), members:f.members.value.trim() };
 }
 function renameTrip(t){
   var name = inp(t.name, 'text');
@@ -1486,19 +1729,24 @@ function joinDialog(){
     h('button', { class:'primary', onclick:function(){ var v = c.value; close(); joinWithCode(v, true); }, text:'加入' }) ]; });
 }
 
-function createTripDialog(){
+function createTripDialog(opts){
+  opts = opts || {};
   var f = tripFields({ home:'TWD', people:2, days:5 });
   var cc = codeInput(lsGet('tripapp-create', ''), '向 App 擁有者索取');
   var ec = codeInput('', '至少 6 個字，給要一起編輯的人'), vc = codeInput('', '可不填，給只要看的人');
-  var tpls = S.templates || [];
+  var tpls = (S.templates || []).slice();
+  var ct = curTrip();
+  if (opts.from && ct && ct.id === opts.from && !tpls.some(function(x){ return x.id === opts.from; })) tpls.unshift({ id:ct.id, name:ct.name, days:ct.days, people:ct.people, home:ct.home, rates:ct.rates });
   var mine = (S.home || []).filter(function(x){ return x.role && !x.template; });
-  var from = sel(tpls.length ? tpls[0].id : '', tpls.map(function(x){ return [x.id, '公版：' + x.name.replace(/^【公版】/, '')]; })
+  var from = sel(opts.from || (tpls.length ? tpls[0].id : ''), tpls.map(function(x){ return [x.id, '公版：' + x.name.replace(/^【公版】/, '')]; })
     .concat([['','空白開始']]).concat(mine.map(function(x){ return [x.id, '複製：' + x.name]; })));
-  var isTpl = function(id){ return tpls.some(function(x){ return x.id === id; }); };
-  from.addEventListener('change', function(){
-    var src = mine.filter(function(x){ return x.id === from.value; })[0]; if (!src) return;
-    f.days.value = src.days; f.people.value = src.people; f.rates.value = src.rates; f.home.value = src.home || 'TWD';
-  });
+  var fillFrom = function(){
+    var src = mine.concat(tpls).filter(function(x){ return x.id === from.value; })[0]; if (!src || !src.days) return;
+    if (tpls.indexOf(src) < 0) f.days.value = src.days;
+    f.people.value = src.people || 2; f.rates.value = src.rates || ''; f.home.value = src.home || 'TWD';
+  };
+  from.addEventListener('change', fillFrom);
+  if (opts.from) fillFrom();
   var parts = [];
   if (!S.homeAdmin) parts.push(field('建立碼', cc));
   parts.push(field('從哪裡開始', from));
@@ -1514,7 +1762,7 @@ function createTripDialog(){
       if (!f.name.value.trim()) { toast('請填旅程名稱'); return; }
       if (ec.value.trim().length < 6) { toast('編輯碼至少 6 個字'); return; }
       var copyFrom = null;
-      if (from.value) { var k = keyFor(from.value); copyFrom = { tripId:from.value, code:isTpl(from.value) ? '' : (k ? k.code : '') }; }
+      if (from.value) { var k = keyFor(from.value); copyFrom = { tripId:from.value, code:k ? k.code : '' }; }
       var editCode = ec.value.trim();
       toast('建立中…', 0);
       call('createTrip', { createCode:cc.value.trim(), trip:tripRec(f), editCode:editCode, viewCode:vc.value.trim(), copyFrom:copyFrom }).then(function(res){
@@ -1565,7 +1813,8 @@ function tripMenu(t){
     ed ? h('button', { class:'menu-btn', onclick:function(){ close(); editTrip(t); }, text:'✏️ 編輯旅程設定（日期、天數、匯率）' }) : null,
     ed ? h('button', { class:'menu-btn', onclick:function(){ close(); toast('產生中…', 0);
       tripCall('buildOverview').then(function(r){ toast('已更新試算表的「' + r.sheet + '」分頁', 3500); }).catch(function(err){ toast(err.message, 4000); }); }, text:'📄 更新試算表總覽（整理好的行程表）' }) : null,
-    ed && !t.template ? h('button', { class:'menu-btn', onclick:function(){ close(); codesDialog(t); }, text:'🔐 修改密碼' }) : null,
+    ed ? h('button', { class:'menu-btn', onclick:function(){ close(); codesDialog(t); }, text:'🔐 修改密碼' }) : null,
+    t.template ? h('button', { class:'menu-btn', onclick:function(){ close(); copyTemplateDialog(t); }, text:'📋 複製成我的公版' }) : null,
     ed && S.role === 'admin' ? h('button', { class:'menu-btn', onclick:function(){ close();
       mutate('setTemplate', { on:!t.template }).then(function(){ toast(t.template ? '已取消公版' : '已設為公版：新增旅程時可以選它'); }); }, text:t.template ? '📋 取消公版' : '📋 設為公版（新增旅程時可以複製）' }) : null,
     h('button', { class:'menu-btn', onclick:function(){ close(); toast('更新中…', 0); openTrip(t.id, true).then(function(){ if (!S.offline) toast('已更新'); }); }, text:'↻ 重新整理' }),
@@ -1577,7 +1826,53 @@ function tripMenu(t){
     function(c){ return [h('span', { class:'sp' }), h('button', { class:'ghost', onclick:c, text:'關閉' })]; });
 }
 
+/* 公版的分享：只有一條連結，朋友可以看、可以複製成自己的公版 */
+function shareTemplate(t){
+  var k = keyFor(t.id);
+  var code = S.role === 'view' ? (k && k.code) : (t.viewCode || '');
+  var show = function(code){
+    var url = siteUrl() + '#join=' + encodeURIComponent(code);
+    var ta = h('textarea', { class:'export', readonly:true, style:'min-height:64px', value:url });
+    modal('分享公版', h('div', null,
+      h('p', { class:'small', style:'margin-bottom:8px', text:'把連結傳給朋友：他可以瀏覽這份公版，也可以按「複製成我的公版」做一份自己的。他改自己那份，不會動到你的。' }), ta),
+      function(c){ return [h('span', { class:'sp' }), h('button', { class:'ghost', onclick:c, text:'關閉' }),
+        h('button', { class:'ghost', onclick:function(){ copyText(url, ta); }, text:'複製連結' }),
+        navigator.share ? h('button', { class:'primary', onclick:function(){ shareOrCopy({ title:t.name, text:'我的旅行公版：', url:url }, url); }, text:'分享…' }) : null]; });
+  };
+  if (code) return show(code);
+  if (!canEdit()) { toast('這份公版還不能分享'); return; }
+  var nv = randomCode(8);
+  toast('產生連結中…', 0);
+  mutate('setCodes', { newView:nv }).then(function(){ show(nv); }).catch(function(err){ toast(err.message, 4000); });
+}
+function copyTemplateDialog(t){
+  var saved = lsGet('tripapp-create', '');
+  var cc = codeInput(saved, '向 App 擁有者索取');
+  var name = inp('我的公版', 'text');
+  var ec = randomCode(8);
+  var parts = [];
+  if (!S.homeAdmin) parts.push(field('建立碼', cc));
+  parts.push(field('公版名稱', name));
+  parts.push(h('div', { class:'card', style:'padding:10px 12px' }, h('div', { class:'small', text:'你這份公版的密碼（已自動產生，換手機時要用，請截圖）' }), h('div', { style:'font-size:20px;font-weight:700;letter-spacing:1px', text:ec })));
+  modal('複製成我的公版', h('div', null, parts), function(close){ return [
+    h('span', { class:'sp' }), h('button', { class:'ghost', onclick:close, text:'取消' }),
+    h('button', { class:'primary', onclick:function(){
+      if (!name.value.trim()) { toast('請填名稱'); return; }
+      var k = keyFor(t.id);
+      toast('複製中…', 0);
+      call('createTrip', { createCode:cc.value.trim(), trip:{ name:name.value.trim(), days:t.days, people:t.people, home:t.home, rates:t.rates, note:'' },
+        editCode:ec, viewCode:'', copyFrom:{ tripId:t.id, code:k ? k.code : '' }, asTemplate:true }).then(function(res){
+        close();
+        if (!S.homeAdmin) lsSet('tripapp-create', cc.value.trim());
+        addKey(res.trip.id, ec, 'edit', res.trip.name);
+        applyTrip(res); S.view = 'trip'; S.tab = 'plan'; render(); window.scrollTo(0,0);
+        toast('已複製成「' + res.trip.name + '」，可以開始修改', 3500);
+      }).catch(function(err){ toast(err.message, 4500); });
+    }, text:'複製' }) ]; });
+}
+
 function shareDialog(t){
+  if (t.template) return shareTemplate(t);
   var k = keyFor(t.id);
   var editCode = k && k.role === 'edit' ? k.code : '';
   var viewCode = S.role === 'view' ? (k && k.code) : (t.viewCode || '');
@@ -1593,9 +1888,23 @@ function shareDialog(t){
   if (viewCode) add(box, linkRow('👀 只能看', '對方點連結就能看行程，不能修改。', viewCode));
   else add(box, h('p', { class:'small', text:'這趟還沒有檢視碼。' + (canEdit() ? '可以到「⋯ → 修改密碼」設定一組。' : '') }));
   if (editCode) add(box, linkRow('✏️ 可以一起編輯', '只傳給一起規劃的旅伴。', editCode));
-  else if (S.role === 'admin') add(box, h('p', { class:'small', text:'管理模式不知道這趟的編輯碼（加密保存）。要分享編輯連結，請先到「修改密碼」設定新的編輯碼。' }));
+  else if (canEdit()) {
+    // 這個瀏覽器（或主畫面 App）沒記住編輯碼：輸入一次就能產生連結
+    var ec = codeInput('', '輸入這趟的編輯碼');
+    var go = function(){
+      var v = ec.value.trim(); if (!v) { toast('請輸入編輯碼'); return; }
+      call('join', { code:v }).then(function(res){
+        if (res.tripId === t.id && res.role === 'edit') { addKey(t.id, v, 'edit', t.name); close(); shareDialog(t); }
+        else toast('這不是這趟旅程的編輯碼', 3500);
+      }).catch(function(err){ toast(err.message, 3500); });
+    };
+    add(box, h('div', { class:'card', style:'padding:12px;margin-bottom:10px' },
+      h('div', { style:'font-weight:600', text:'✏️ 可以一起編輯' }),
+      h('div', { class:'small', style:'margin:2px 0 8px', text:'編輯碼是加密保存的，這個畫面查不到。輸入一次編輯碼，就會產生編輯連結（之後會記住）。忘記的話，到「⋯ → 修改密碼」設一組新的。' }),
+      h('div', { style:'display:flex;gap:8px' }, ec, h('button', { class:'primary', style:'flex:none', onclick:go, text:'產生連結' }))));
+  }
   add(box, h('p', { class:'small', text:'拿到連結的人都能進來。想收回時，到「修改密碼」換一組新的，舊連結就失效。' }));
-  modal('分享給朋友', box, function(c){ return [h('span', { class:'sp' }), h('button', { class:'ghost', onclick:c, text:'關閉' })]; });
+  var close = modal('分享給朋友', box, function(c){ return [h('span', { class:'sp' }), h('button', { class:'ghost', onclick:c, text:'關閉' })]; });
 }
 
 function codesDialog(t){
@@ -1613,7 +1922,7 @@ function codesDialog(t){
       close();
       mutate('setCodes', { newEdit:e, newView:v }).then(function(){
         var k = keyFor(t.id);
-        if (e && (!k || k.role === 'edit')) addKey(t.id, e, 'edit', t.name);
+        if (e) addKey(t.id, e, 'edit', t.name);
         modal('密碼已更新', h('div', null, e ? h('p', { text:'新的編輯碼：' + e }) : null, h('p', { text:'檢視碼：' + (v || '（無）') }),
           h('p', { class:'small', text:'請記下來（可以截圖）。編輯碼之後沒辦法查詢。' })),
           function(c){ return [h('span', { class:'sp' }), h('button', { class:'primary', onclick:c, text:'知道了' })]; });
@@ -1635,7 +1944,7 @@ function exportText(t){
     if (!list.length) L.push('（尚未安排）');
     list.forEach(function(r){
       if (r.virtual === 'fl') {
-        L.push('　✈️ ' + [[r.bk.dep, r.bk.arr].filter(String).join(' → '), r.bk.name, r.title].filter(String).join('  ') + (r.bk.note ? '（' + r.bk.note.replace(/\n/g, ' ') + '）' : ''));
+        L.push('　✈️ ' + [[r.bk.dep, r.bk.arr].filter(String).join(' → '), r.bk.name, r.title, r.bk.dur ? '飛行 ' + r.bk.dur : ''].filter(String).join('  ') + (r.bk.note ? '（' + r.bk.note.replace(/\n/g, ' ') + '）' : ''));
       } else if (r.virtual) {
         L.push('🏨 ' + [r.time, (r.virtual === 'in' ? '入住' : r.virtual === 'end' ? '回飯店' : r.checkout ? '退房' : '出發') + ' ' + r.title].filter(String).join('  '));
       } else if (effType(r) === '介紹') {
@@ -1645,6 +1954,8 @@ function exportText(t){
       } else {
         L.push('● ' + [r.time, placeName(r)].filter(String).join('  '));
         if (r.transport && !r.type) L.push('　交通：' + r.transport + (r.duration ? '｜' + r.duration : ''));
+        if (r.hours) L.push('　🕘 ' + r.hours.replace(/\n/g, ' / '));
+        if (r.closed) L.push('　公休：週' + r.closed.split('').join('、週'));
         if (r.note) L.push('　' + r.note.replace(/\n/g, '\n　'));
       }
     });
@@ -1704,7 +2015,8 @@ var CLAUDE_GUIDE = [
   '- trip：name, start(YYYY-MM-DD), days, people, home(本國幣別), rates(例 "EUR=37.2, HUF=0.1"，1 外幣 = ? 本國幣), note',
   '- items（每日行程）：day(第幾天，1 開始), order(同一天內數字小的在前，建議 10、20、30…), type("地點" 或 "交通")，',
   '  time, title(地點名稱；交通則是路線說明，可空白), transport(交通方式，只給交通), duration(車程，只給交通),',
-  '  cost(每人參考費用，數字), currency(3 碼幣別), category, mapq(只給地點：Google 地圖連結，或英文／當地名稱、地址), note',
+  '  cost(每人參考費用，數字), currency(3 碼幣別), category, mapq(只給地點：Google 地圖連結，或英文／當地名稱、地址), note,',
+  '  hours(只給地點：營業時間，可多行，例 "週一～五 09:00–17:00\\n週六日 10:00–15:00"), closed(只給地點：公休的星期，例 "一" 或 "一日")',
   '  「交通」會顯示在兩個「地點」中間，代表怎麼從上一個地點移動到下一個地點。',
   '  type 也可以是 "介紹"：顯示為紫色的 Info 格（簡介、小知識），只用 title(標題，可空白) 和 note(內容)，是獨立的一格。',
   '- daynotes（每天日期下方的注意事項）：day, kind("文字" 或 "待辦"), text, done(true/false), order。每天的「文字」最多一筆。',
@@ -1713,7 +2025,8 @@ var CLAUDE_GUIDE = [
   '- bookings（住宿和航班，只要填一次：行程每天自動顯示飯店、出發日自動顯示航班，有金額就自動算進花費，不要再另外加行程卡或花費）：',
   '  共用：kind("住宿" 或 "航班"), name, amount, currency, per, note',
   '  住宿：inDay(入住第幾天), outDay(退房第幾天), inTime, outTime, mapq, address, phone',
-  '  航班：day(出發第幾天), dep(起飛時間), arr(抵達時間), from, to',
+  '  航班：day(出發第幾天), dep(起飛時間), arr(抵達時間), dur(飛行時間，例 10h45), from, to',
+  '  花費和住宿航班都可以有：payer(誰付的), settled(是否已結清 true/false)',
   '- expenses（實際花費）：day(0 代表出發前), category, title, amount, currency, per("合計"=amount 是全部人合計；"每人"=amount 是 1 人份), note',
   ''
 ].join('\n');
