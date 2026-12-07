@@ -237,7 +237,7 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{font-size:16px}
 <div id="toast" class="toast"></div>
 <script>
 /* ===== 狀態 ===== */
-var APP_VERSION = '4.4（12/7）';
+var APP_VERSION = '4.5（12/7）';
 var S = { view:'home', tab:'plan', tripId:null, data:null, role:'', title:'', home:null, homeAdmin:false,
   keys:[], admin:'', offline:false, offlineAt:'', conv:{ amt:'', from:'', to:'' }, loading:false, localPhotos:{} };
 var CATS = ['交通','門票','餐飲','住宿','機票','購物','其他'];
@@ -544,21 +544,32 @@ var WEEK_ORDER = '一二三四五六日';
 function hoursForDay(hours, wd){
   var lines = String(hours || '').split('\n').map(function(x){ return x.trim(); }).filter(String);
   if (!lines.length) return '';
+  var P = '(?:週|周|星期|禮拜|礼拜)';
   var spec = function(line){
-    var set = '', m, re = /[週周星期]+([一二三四五六日天])\s*(?:[～~\-–至到]\s*[週周星期]*([一二三四五六日天]))?/g;
-    while ((m = re.exec(line))) {
-      var a = WEEK_ORDER.indexOf(m[1] === '天' ? '日' : m[1]);
-      if (m[2]) { var b = WEEK_ORDER.indexOf(m[2] === '天' ? '日' : m[2]); for (var x = a; x <= b; x++) set += WEEK_ORDER[x]; }
-      else { set += WEEK_ORDER[a]; var rest = line.slice(re.lastIndex).match(/^[、,，\s]*([一二三四五六日]+)/); if (rest) set += rest[1]; }
+    var s = ' ' + line + ' ', set = '', m;
+    var en = { mon:'一', tue:'二', wed:'三', thu:'四', fri:'五', sat:'六', sun:'日' };
+    s = s.replace(/\b(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?/gi, function(x, d){ return en[d.toLowerCase()]; });
+    s = s.replace(new RegExp(P + '天', 'g'), '週日');
+    // 「週日公休」「一、二休館」這種是公休說明，不算營業的日子
+    s = s.replace(new RegExp('(?:' + P + '?[一二三四五六日][、,，及和與\\s]*)+(?:公休|休館|店休|休息|不營業|closed)', 'gi'), ' ');
+    if (/平日/.test(s)) set += '一二三四五';
+    if (/假日|週末|周末|weekend/i.test(s)) set += '六日';
+    if (/每天|每日|全年|daily/i.test(s)) set += WEEK_ORDER;
+    s = s.replace(/平日|假日|每日|節日|營業日|日期|全日|今日|日本/g, ' ');
+    var re = new RegExp(P + '?([一二三四五六日])(?:\\s*[～~\\-–—至到]\\s*' + P + '?([一二三四五六日]))?', 'g');
+    while ((m = re.exec(s))) {
+      var a = WEEK_ORDER.indexOf(m[1]);
+      if (!m[2]) { set += m[1]; continue; }
+      var b = WEEK_ORDER.indexOf(m[2]);
+      for (var x = a, n = 0; n < 7; x = (x + 1) % 7, n++) { set += WEEK_ORDER[x]; if (x === b) break; }
     }
-    if (/平日/.test(line)) set += '一二三四五';
-    if (/假日|週末|周末/.test(line)) set += '六日';
-    if (/每天|每日|全年/.test(line)) set += WEEK_ORDER;
     return set;
   };
-  var hit = wd ? lines.filter(function(l){ return spec(l).indexOf(wd) >= 0; })[0] : null;
+  // 同一天符合好幾行時（例如「每天」和「週日」），用範圍最小、最明確的那一行
+  var hit = null, best = 99;
+  if (wd) lines.forEach(function(l){ var d = spec(l); if (d.indexOf(wd) >= 0 && d.length < best) { best = d.length; hit = l; } });
   if (hit) return hit;
-  var plain = lines.filter(function(l){ return !spec(l); })[0];
+  var plain = lines.filter(function(l){ return !spec(l) && /\d/.test(l); })[0];
   return plain || lines.join(' / ');
 }
 function weekdayOf(t, day){ var d = dayDate(t, day); return d ? '日一二三四五六'.charAt(d.getDay()) : ''; }
@@ -1428,7 +1439,7 @@ function editItem(t, it){
       add(body, field('Google 地圖位置（可貼連結、地址或英文名稱）', f.mapq));
       add(body, h('p', { class:'small', style:'margin:-6px 0 10px', text:'最準的方法：在 Google 地圖 App 打開這個地點 → 分享 → 複製連結，貼到這裡。只填中文名稱時，Google 有時會找錯或找不到。' }));
       add(body, field('營業／開放時間（可不填）', f.hours));
-      add(body, h('p', { class:'small', style:'margin:-6px 0 10px', text:'每天一樣就寫一行；不同天不同時間就分行，開頭寫「週一～五」「週六日」「平日」「假日」「週日」，行程那天會自動顯示對應的那一行。' }));
+      add(body, h('p', { class:'small', style:'margin:-6px 0 10px', text:'每天一樣就寫一行；不同天不同時間就分行，開頭寫星期幾，例如「一到五」「六」「週六日」「平日」「假日」，行程那天會自動顯示對應的那一行。' }));
       add(body, field('公休日（點選，那天的行程會出現紅色提醒）', closedPicker));
     } else {
       add(body, h('div', { class:'two' }, field('交通方式', f.transport), field('車程', f.duration)));
