@@ -242,7 +242,7 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{font-size:16px}
 <div id="toast" class="toast"></div>
 <script>
 /* ===== 狀態 ===== */
-var APP_VERSION = '4.6（12/7）';
+var APP_VERSION = '4.7（12/9）';
 var S = { view:'home', tab:'plan', tripId:null, data:null, role:'', title:'', home:null, homeAdmin:false,
   keys:[], admin:'', offline:false, offlineAt:'', conv:{ amt:'', from:'', to:'' }, loading:false, localPhotos:{} };
 var CATS = ['交通','門票','餐飲','住宿','機票','購物','其他'];
@@ -694,16 +694,45 @@ function loadHome(silent){
   });
 }
 
+/* ===== 記住看到哪裡：每趟旅程、每個分頁各記一個位置（重新打開 App 也會回到這裡） ===== */
+var restoring = false;
+function posKey(){ return S.tripId + ':' + (S.tab || 'plan'); }
+function headerBottom(){ var t = document.querySelector('.top'); return t ? Math.max(0, t.getBoundingClientRect().bottom) : 0; }
+function savePos(){
+  if (S.view !== 'trip' || !S.tripId || scrollLocks > 0 || restoring || !curTrip()) return;
+  var hb = headerBottom(), els = document.querySelectorAll('#app [data-id]'), a = null, off = 0;
+  for (var i = 0; i < els.length; i++) { var r = els[i].getBoundingClientRect(); if (r.height && r.bottom > hb + 4) { a = els[i].getAttribute('data-id'); off = r.top; break; } }
+  var all = lsGet('tripapp-pos', {}); all[posKey()] = { a:a, off:off, y:window.scrollY }; lsSet('tripapp-pos', all);
+}
+function restorePos(){
+  var p = lsGet('tripapp-pos', {})[posKey()];
+  if (!p) { window.scrollTo(0, 0); return; }
+  var target = function(){
+    var el = null;
+    if (p.a) { try { el = document.querySelector('#app [data-id="' + (window.CSS && CSS.escape ? CSS.escape(p.a) : p.a) + '"]'); } catch (e) {} }
+    return el ? el.getBoundingClientRect().top + window.scrollY - p.off : p.y;
+  };
+  restoring = true;
+  var y = target(); window.scrollTo(0, y);
+  // 照片載入後版面會變長，再對準一次（使用者已經自己捲動就不動）
+  setTimeout(function(){ if (Math.abs(window.scrollY - y) < 3) { y = target(); window.scrollTo(0, y); } }, 350);
+  setTimeout(function(){ if (Math.abs(window.scrollY - y) < 3) window.scrollTo(0, target()); restoring = false; }, 1000);
+}
+var posTimer = null;
+window.addEventListener('scroll', function(){ clearTimeout(posTimer); posTimer = setTimeout(savePos, 250); }, { passive:true });
+window.addEventListener('pagehide', savePos);
+document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'hidden') savePos(); });
+
 function openTrip(id, silent){
   S.view = 'trip'; S.tripId = id;
   if (!silent) { S.tab = S.tab || 'plan'; showLoading(); }
-  return tripCall('getTrip').then(function(res){ applyTrip(res); render(); if (!silent) window.scrollTo(0, 0); })
+  return tripCall('getTrip').then(function(res){ applyTrip(res); render(); if (!silent) restorePos(); })
     .catch(function(err){
       if (handleAccessError(err, id)) return;
       var c = lsGet('tripapp-cache-' + id, null);
       if (err.net && c) {
         S.data = { trips:[c.res.trip], items:c.res.items, daynotes:c.res.daynotes, todos:c.res.todos, info:c.res.info, expenses:c.res.expenses, bookings:c.res.bookings || [] };
-        S.role = c.res.role; S.offline = true; S.offlineAt = c.at; render(); return;
+        S.role = c.res.role; S.offline = true; S.offlineAt = c.at; render(); if (!silent) restorePos(); return;
       }
       toast(err.message, 4500); S.view = 'home'; loadHome();
     });
@@ -773,7 +802,7 @@ function renderHome(app){
 function renderTrip(app){
   var t = curTrip();
   var top = topBar(
-    h('button', { class:'icon-btn', title:'回首頁', onclick:function(){ S.view = 'home'; render(); window.scrollTo(0,0); loadHome(true); }, text:'←' }),
+    h('button', { class:'icon-btn', title:'回首頁', onclick:function(){ savePos(); S.view = 'home'; render(); window.scrollTo(0,0); loadHome(true); }, text:'←' }),
     canEdit() ? h('span', { class:'clickable', title:'修改旅程名稱', onclick:function(){ renameTrip(t); } }, t.name || '（未命名）', h('span', { class:'pen', text:' ✏️' })) : (t.name || '（未命名）'),
     [tripRange(t), t.days ? t.days + ' 天' : '', t.people ? t.people + ' 人' : ''].filter(String).join('・'),
     h('button', { class:'icon-btn', title:'更多', onclick:function(){ tripMenu(t); }, text:'⋯' }));
@@ -792,7 +821,7 @@ function renderTrip(app){
   add(app, w);
   var tabs = [['plan','🗓','行程'],['spend','💳','花費'],['todo','✅','待辦'],['info','ℹ️','資訊']];
   add(app, h('nav', { class:'tabbar' }, h('div', { class:'tabbar-inner' }, tabs.map(function(x){
-    return h('button', { class:S.tab === x[0] ? 'on' : '', onclick:function(){ S.tab = x[0]; render(); window.scrollTo(0,0); } }, h('b', { text:x[1] }), x[2]);
+    return h('button', { class:S.tab === x[0] ? 'on' : '', onclick:function(){ savePos(); S.tab = x[0]; render(); restorePos(); } }, h('b', { text:x[1] }), x[2]);
   }))));
 }
 
