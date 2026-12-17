@@ -234,6 +234,25 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{font-size:16px}
 .fdur{font-size:13px;color:var(--muted);margin-top:2px}
 .unsettled{color:#a15c00}
 .settle{font-weight:600;padding:6px 0;border-bottom:1px dashed var(--line)}
+
+input[type=date]{-webkit-appearance:none;appearance:none;display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;text-align:left;min-height:46px}
+input[type=date]::-webkit-date-and-time-value{text-align:left}
+.field{min-width:0}
+.dsum{margin:-2px 4px 10px;padding:8px 12px;border-radius:12px;background:var(--fl,#e8f1fb);color:var(--fl-accent,#2f6fb5);font-weight:600;font-size:15px;line-height:1.45}
+.sumov{background:var(--card,#fff);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin:0 0 14px}
+.sumov summary{font-weight:700;cursor:pointer;list-style:none}
+.sumov summary::-webkit-details-marker{display:none}
+.sumov summary::after{content:' ▾';color:var(--muted)}
+.sumov:not([open]) summary::after{content:' ▸'}
+.sumrow{display:flex;gap:10px;padding:6px 0;border-top:1px dashed var(--line);cursor:pointer;font-size:14px}
+.sumrow:first-of-type{margin-top:8px}
+.sumrow .sd{flex:0 0 auto;color:var(--muted);min-width:92px}
+.sumrow .st{flex:1;font-weight:600}
+.sumrow .st.none{color:var(--muted);font-weight:400}
+.offline.pending .mini{white-space:nowrap;flex-shrink:0;margin:0;width:auto;padding:0 10px;color:#5b4500;background:#fff}
+.offline.pending{box-sizing:border-box;flex-wrap:nowrap}.offline.pending span{flex:1;min-width:0;text-align:left}
+.offline.pending{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#fff3c4;color:#5b4500}
+.ptr{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 6px);transform:translate(-50%,0);z-index:60;background:var(--card,#fff);border:1px solid var(--line);border-radius:99px;padding:6px 14px;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.12);opacity:0;transition:opacity .15s;pointer-events:none}
 </style>
 <script src="config.js"></script>
 </head>
@@ -242,7 +261,7 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{font-size:16px}
 <div id="toast" class="toast"></div>
 <script>
 /* ===== 狀態 ===== */
-var APP_VERSION = '4.7（12/9）';
+var APP_VERSION = '4.8（12/16）';
 var S = { view:'home', tab:'plan', tripId:null, data:null, role:'', title:'', home:null, homeAdmin:false,
   keys:[], admin:'', offline:false, offlineAt:'', conv:{ amt:'', from:'', to:'' }, loading:false, localPhotos:{} };
 var CATS = ['交通','門票','餐飲','住宿','機票','購物','其他'];
@@ -598,11 +617,21 @@ function payerList(t){
   return list;
 }
 function payerFields(t, rec){
-  var dlId = 'payers-' + Math.random().toString(36).slice(2, 7);
-  var payer = inp(rec.payer, 'text', { list:dlId, placeholder:'例：Evelyn', autocomplete:'off' });
-  var dl = h('datalist', { id:dlId }, payerList(t).map(function(p){ return h('option', { value:p }); }));
+  var mem = payerList(t), cur = rec.payer || '', getVal, box;
   var settled = h('input', { type:'checkbox', checked:!!rec.settled, style:'width:auto' });
-  return { payer:payer, settled:settled, el:h('div', { class:'two' }, field('誰付的（可不填）', h('div', null, payer, dl)),
+  if (mem.length) {
+    var other = inp(mem.indexOf(cur) < 0 ? cur : '', 'text', { placeholder:'輸入名字', autocomplete:'off' });
+    var s = sel(cur && mem.indexOf(cur) < 0 ? '__other' : cur, [['', '（不填）']].concat(mem.map(function(p){ return [p, p]; })).concat([['__other', '其他（自己輸入）']]));
+    other.style.marginTop = '6px'; other.style.display = s.value === '__other' ? '' : 'none';
+    s.addEventListener('change', function(){ other.style.display = s.value === '__other' ? '' : 'none'; if (s.value === '__other') other.focus(); });
+    box = h('div', null, s, other);
+    getVal = function(){ return s.value === '__other' ? other.value.trim() : s.value; };
+  } else {
+    var input = inp(cur, 'text', { placeholder:'例：Evelyn', autocomplete:'off' });
+    box = h('div', null, input, h('div', { class:'small', style:'margin-top:4px', text:'到「⋯ → 編輯旅程設定」填「成員」後，這裡就能用選的' }));
+    getVal = function(){ return input.value.trim(); };
+  }
+  return { payer:{ get value(){ return getVal(); } }, settled:settled, el:h('div', { class:'two' }, field('誰付的（可不填）', box),
     h('label', { class:'field', style:'display:flex;gap:8px;align-items:center;padding-top:22px' }, settled, h('span', { style:'margin:0', text:'已結清' }))) };
 }
 function payerText(e){
@@ -621,7 +650,7 @@ function rowsOf(key, tripId){ return ((S.data && S.data[key]) || []).filter(func
 function itemsOf(tripId){
   return rowsOf('items', tripId).sort(function(a,b){ return (num(a.day) - num(b.day)) || (num(a.order) - num(b.order)); });
 }
-function canEdit(){ return !S.offline && (S.role === 'edit' || S.role === 'admin'); }
+function canEdit(){ return S.role === 'edit' || S.role === 'admin'; }
 
 /* ===== 連線 ===== */
 function NetError(msg){ var e = new Error(msg); e.net = true; return e; }
@@ -649,14 +678,103 @@ function applyTrip(res){
   S.offline = false;
   lsSet('tripapp-cache-' + res.trip.id, { at:nowText(), res:res });
   var k = keyFor(res.trip.id); if (k && k.name !== res.trip.name) { k.name = res.trip.name; saveKeys(); }
+  replayPending();
 }
+/* 比較晚送出的請求才可以蓋掉畫面上的資料（避免舊的重新整理結果把剛新增的東西蓋掉） */
+var reqSeq = 0, appliedSeq = 0;
+function applyFresh(seq, res){ if (seq < appliedSeq) return false; appliedSeq = seq; applyTrip(res); return true; }
+
+/* ===== 離線修改：先存在手機，連上網路自動上傳 ===== */
+var OFFLINE_OK = { save:1, remove:1, saveOrder:1, saveDayNotes:1 };
+var ID_PREFIX = { items:'i', daynotes:'m', todos:'d', info:'n', expenses:'e', bookings:'k' };
+function newLocalId(key){ var s = (ID_PREFIX[key] || 'x'); while (s.length < 11) s += Math.floor(Math.random() * 36).toString(36); return s; }
+function queueAll(){ var q = lsGet('tripapp-queue', []); return Array.isArray(q) ? q : []; }
+function queueSet(q){ lsSet('tripapp-queue', q); }
+function pendingFor(id){ return queueAll().filter(function(j){ return j.tripId === id; }); }
+function localApply(action, x){
+  var D = S.data, tid = S.tripId; if (!D) return;
+  if (action === 'save') {
+    if (x.key === 'trips') { Object.assign(D.trips[0], x.rec); return; }
+    var list = D[x.key] = D[x.key] || [], f = list.filter(function(r){ return r.id === x.rec.id; })[0];
+    if (f) Object.assign(f, x.rec); else list.push(Object.assign({ tripId:tid }, x.rec));
+  } else if (action === 'remove') {
+    D[x.key] = (D[x.key] || []).filter(function(r){ return r.id !== x.id; });
+  } else if (action === 'saveOrder') {
+    (x.updates || []).forEach(function(u){
+      var m = /^bk:(.+):(in|fl)$/.exec(String(u.id));
+      if (m) { var b = (D.bookings || []).filter(function(r){ return r.id === m[1]; })[0]; if (b) { b.order = u.order; if (m[2] === 'fl') b.day = u.day; } return; }
+      var it = D.items.filter(function(r){ return r.id === u.id; })[0]; if (it) { it.day = u.day; it.order = u.order; }
+    });
+  } else if (action === 'saveDayNotes') {
+    var day = num(x.day), mine = D.daynotes.filter(function(r){ return r.tripId === tid && num(r.day) === day; });
+    var others = D.daynotes.filter(function(r){ return mine.indexOf(r) < 0; }), keep = [];
+    var sumRec = mine.filter(function(r){ return r.kind === '簡介'; })[0];
+    if (x.summary === undefined) { if (sumRec) keep.push(sumRec); }
+    else if (String(x.summary).trim()) keep.push(Object.assign(sumRec || { id:newLocalId('daynotes'), tripId:tid, day:day, kind:'簡介' }, { text:String(x.summary).trim(), order:-1 }));
+    var textRec = mine.filter(function(r){ return r.kind === '文字'; })[0];
+    var pics = x.photos === undefined ? (textRec ? textRec.photos : '') : x.photos;
+    if (String(x.text || '').trim() || pics) keep.push(Object.assign(textRec || { id:newLocalId('daynotes'), tripId:tid, day:day, kind:'文字', done:false }, { text:String(x.text || '').trim(), photos:pics, order:0 }));
+    var checks = mine.filter(isCheckNote);
+    (x.lines || []).map(function(l){ return String(l).trim(); }).filter(String).forEach(function(line, i){
+      var idx = -1; for (var k = 0; k < checks.length; k++) if (checks[k].text === line) { idx = k; break; }
+      var rec = idx >= 0 ? checks.splice(idx, 1)[0] : { id:newLocalId('daynotes'), tripId:tid, day:day, kind:'待辦', text:line, done:false };
+      rec.order = (i + 1) * 10; keep.push(rec);
+    });
+    D.daynotes = others.concat(keep);
+  }
+}
+function replayPending(){ pendingFor(S.tripId).forEach(function(j){ try { localApply(j.action, j.extra); } catch (e) {} }); }
+function enqueue(action, extra){
+  var k = keyFor(S.tripId) || {};
+  var q = queueAll(); q.push({ tripId:S.tripId, code:k.code || '', admin:S.admin || '', action:action, extra:extra, at:Date.now() }); queueSet(q);
+  localApply(action, extra); render();
+  toast('📴 沒有網路：已先存在這支手機，連上網路會自動上傳', 3500);
+  setTimeout(flushQueue, 1500);
+  return Promise.resolve({ queued:true });
+}
+var flushing = false;
+function flushQueue(){
+  if (flushing || !queueAll().length || !apiUrl()) return Promise.resolve();
+  flushing = true;
+  var last = {}, sent = 0;
+  var step = function(){
+    var q = queueAll(); if (!q.length) return finish();
+    var j = q[0], body = Object.assign({ tripId:j.tripId, code:j.code }, j.extra); if (j.admin) body.admin = j.admin;
+    var seq = ++reqSeq;
+    return call(j.action, body).then(function(res){
+      var q2 = queueAll(); q2.shift(); queueSet(q2); sent++; last[j.tripId] = { seq:seq, res:res };
+      return step();
+    }).catch(function(err){
+      if (err.net) { flushing = false; if (S.view === 'trip') render(); return; }
+      var q2 = queueAll(); q2.shift(); queueSet(q2);
+      toast('有一筆離線時的修改沒辦法上傳：' + err.message, 5000);
+      return step();
+    });
+  };
+  var finish = function(){
+    flushing = false;
+    var r = last[S.tripId];
+    if (r && S.view === 'trip' && !document.querySelector('.mask')) { applyFresh(r.seq, r.res); render(); }
+    if (sent) toast('✅ 離線時的 ' + sent + ' 筆修改已上傳', 3000);
+  };
+  return step();
+}
+setInterval(function(){ if (queueAll().length && navigator.onLine !== false) flushQueue(); }, 20000);
+
 function mutate(action, extra){
-  if (!canEdit()) { toast(S.offline ? '離線中，連上網路才能修改' : '你只有檢視權限'); return Promise.reject(new Error('readonly')); }
+  if (!canEdit()) { toast('你只有檢視權限'); return Promise.reject(new Error('readonly')); }
+  extra = extra || {};
+  if (action === 'save' && extra.key !== 'trips' && extra.rec && !extra.rec.id) extra.rec.id = newLocalId(extra.key);
+  if (OFFLINE_OK[action] && (pendingFor(S.tripId).length || S.offline || navigator.onLine === false)) return enqueue(action, extra);
+  if (S.offline || navigator.onLine === false) { toast('這個動作需要網路，連上網路再試一次', 4000); return Promise.reject(NetError('offline')); }
   toast('儲存中…', 0);
+  var seq = ++reqSeq;
   return tripCall(action, extra).then(function(res){
-    applyTrip(res); render(); toast('已儲存');
+    if (applyFresh(seq, res)) render();
+    toast('已儲存');
     return res;
   }).catch(function(err){
+    if (err.net && OFFLINE_OK[action]) return enqueue(action, extra);
     toast((err.net ? '沒有網路，沒有儲存：' : '儲存失敗：') + err.message, 4500);
     throw err;
   });
@@ -726,13 +844,14 @@ document.addEventListener('visibilitychange', function(){ if (document.visibilit
 function openTrip(id, silent){
   S.view = 'trip'; S.tripId = id;
   if (!silent) { S.tab = S.tab || 'plan'; showLoading(); }
-  return tripCall('getTrip').then(function(res){ applyTrip(res); render(); if (!silent) restorePos(); })
+  var seq = ++reqSeq;
+  return tripCall('getTrip').then(function(res){ if (!applyFresh(seq, res)) return; render(); if (!silent) restorePos(); })
     .catch(function(err){
       if (handleAccessError(err, id)) return;
       var c = lsGet('tripapp-cache-' + id, null);
       if (err.net && c) {
         S.data = { trips:[c.res.trip], items:c.res.items, daynotes:c.res.daynotes, todos:c.res.todos, info:c.res.info, expenses:c.res.expenses, bookings:c.res.bookings || [] };
-        S.role = c.res.role; S.offline = true; S.offlineAt = c.at; render(); if (!silent) restorePos(); return;
+        S.role = c.res.role; S.offline = true; S.offlineAt = c.at; S.tripId = id; replayPending(); render(); if (!silent) restorePos(); return;
       }
       toast(err.message, 4500); S.view = 'home'; loadHome();
     });
@@ -763,7 +882,10 @@ function topBar(left, title, sub, right){
     h('h1', null, title, sub ? h('div', { class:'sub', text:sub }) : null), right));
 }
 function banners(w){
-  if (S.offline) add(w, h('div', { class:'offline', text:'📴 離線中：顯示 ' + S.offlineAt + ' 的資料，連上網路後才能修改' }));
+  if (S.offline) add(w, h('div', { class:'offline', text:'📴 離線中：顯示 ' + S.offlineAt + ' 的資料' + (S.view === 'trip' && canEdit() ? '。可以照常修改，連上網路會自動上傳' : '') }));
+  var pend = S.view === 'trip' ? pendingFor(S.tripId).length : 0;
+  if (pend) add(w, h('div', { class:'offline pending' }, h('span', { text:'⏳ 有 ' + pend + ' 筆修改等待上傳 ' }),
+    h('button', { class:'mini', onclick:function(){ toast('上傳中…', 0); flushQueue().then(function(){ if (pendingFor(S.tripId).length) toast('還是沒有網路，等一下會自動再試', 3500); }); }, text:'立即上傳' })));
   else if (S.view === 'trip' && S.role === 'view') add(w, h('div', { class:'viewer', text:'檢視模式：你可以查看，但不能修改。' }));
 }
 
@@ -836,6 +958,7 @@ function renderPlan(t, w, top){
     }, text:(day === today ? '今天 ' : '') + dayLabel(t, day, true) }));
   })(d);
   add(top, chips);
+  add(w, summaryOverview(t));
   for (var day = 1; day <= days; day++) add(w, daySection(t, day, dayEntries(t, day)));
   var extra = items.filter(function(it){ var dd = num(it.day); return dd < 1 || dd > days; });
   if (extra.length) {
@@ -848,6 +971,8 @@ function daySection(t, day, list){
   var head = h('div', { class:'day-head' }, h('h3', { text:dayLabel(t, day) }),
     h('button', { class:'mini', title:'地圖、路線、排序', onclick:function(){ dayMenu(t, day, list); }, text:'🗺 地圖／排序' }));
   var sec = h('div', { class:'day-sec', id:'day-' + day, 'data-day':String(day) }, head);
+  var sum = daySummary(t, day);
+  if (sum) add(sec, h('div', { class:'dsum' + (canEdit() ? ' clickable' : ''), onclick:canEdit() ? function(){ editDayNotes(t, day); } : null, text:'📌 ' + sum }));
   add(sec, dayNotesBlock(t, day));
   if (!list.length) add(sec, h('div', { class:'small', style:'margin:0 4px 8px', text:'（尚未安排）' }));
   list.forEach(function(it, i){
@@ -864,13 +989,30 @@ function daySection(t, day, list){
   if (canEdit()) add(sec, h('button', { class:'add-row', onclick:function(){ editItem(t, { day:day }); }, text:'＋ 新增地點、交通或 Info' }));
   return sec;
 }
+function isCheckNote(r){ return r.kind !== '文字' && r.kind !== '簡介'; }
+function daySummary(t, day){ var r = rowsOf('daynotes', t.id).filter(function(n){ return num(n.day) === day && n.kind === '簡介'; })[0]; return r && r.text ? r.text : ''; }
+/* 最上面的「每天行程簡介」總覽 */
+function summaryOverview(t){
+  var days = Math.max(1, num(t.days) || 1), rows = [], any = false;
+  for (var d = 1; d <= days; d++) { var s = daySummary(t, d); if (s) any = true; rows.push([d, s]); }
+  if (!any) return null;
+  var det = h('details', { class:'sumov' });
+  if (lsGet('tripapp-sumov', true)) det.open = true;
+  det.addEventListener('toggle', function(){ lsSet('tripapp-sumov', det.open); });
+  add(det, h('summary', { text:'📋 每天行程簡介' }));
+  rows.forEach(function(r){
+    add(det, h('div', { class:'sumrow', onclick:function(){ var sec = document.getElementById('day-' + r[0]); if (sec) sec.scrollIntoView({ behavior:'smooth', block:'start' }); } },
+      h('span', { class:'sd', text:dayLabel(t, r[0], true) }), h('span', { class:'st' + (r[1] ? '' : ' none'), text:r[1] || '—' })));
+  });
+  return det;
+}
 function dayNotesBlock(t, day){
   var notes = rowsOf('daynotes', t.id).filter(function(r){ return num(r.day) === day; }).sort(function(a,b){ return num(a.order) - num(b.order); });
   var text = notes.filter(function(r){ return r.kind === '文字'; })[0];
-  var checks = notes.filter(function(r){ return r.kind !== '文字'; });
+  var checks = notes.filter(isCheckNote);
   var dpics = text ? photoStrip(text.photos) : null;
   if (!(text && (text.text || dpics)) && !checks.length) {
-    return canEdit() ? h('button', { class:'daynote-add', onclick:function(){ editDayNotes(t, day); }, text:'＋ 當天注意事項／要帶的東西' }) : null;
+    return canEdit() ? h('button', { class:'daynote-add', onclick:function(){ editDayNotes(t, day); }, text:daySummary(t, day) ? '＋ 當天注意事項／要帶的東西' : '＋ 這天的簡介、注意事項、要帶的東西' }) : null;
   }
   var box = h('div', { class:'daynote' });
   if (text && text.text) add(box, h('div', { class:'dtext' + (canEdit() ? ' clickable' : ''), onclick:canEdit() ? function(){ editDayNotes(t, day); } : null }, '📝 ', linkify(text.text)));
@@ -1541,14 +1683,15 @@ function editItem(t, it){
 function editDayNotes(t, day){
   var notes = rowsOf('daynotes', t.id).filter(function(r){ return num(r.day) === day; }).sort(function(a,b){ return num(a.order) - num(b.order); });
   var text = notes.filter(function(r){ return r.kind === '文字'; })[0];
-  var checks = notes.filter(function(r){ return r.kind !== '文字'; });
+  var checks = notes.filter(isCheckNote);
+  var sm = inp(daySummary(t, day), 'text', { placeholder:'一句話，例：外灘、南京路、晚上看夜景', maxlength:'60' });
   var ta = h('textarea', { value:text ? text.text : '', placeholder:'例：今天移動日，路面可能結冰；巴士行李費要準備€1硬幣' });
   var tl = h('textarea', { value:checks.map(function(c){ return c.text; }).join('\n'), placeholder:'一行一項，例：\n冰爪放隨身包\n護照' });
   var pe = photoEditor(text ? text.photos : '');
-  modal(dayLabel(t, day) + '｜當天注意', h('div', null, field('📝 文字備註', ta), field('☑ 要帶／要做的事（一行一項，可以打勾）', tl),
+  modal(dayLabel(t, day) + '｜當天注意', h('div', null, field('📌 這天的行程簡介（顯示在日期下面和最上面的總覽）', sm), field('📝 文字備註', ta), field('☑ 要帶／要做的事（一行一項，可以打勾）', tl),
     h('div', { class:'small', style:'margin:-6px 0 10px', text:'已經打勾的項目，只要文字沒改，勾選會保留。' }), field('圖片', pe.el)), function(close){ return [
     h('span', { class:'sp' }), h('button', { class:'ghost', onclick:close, text:'取消' }),
-    h('button', { class:'primary', onclick:function(){ if (photoBusy(pe)) return; var photos = pe.commit(); close(); mutate('saveDayNotes', { day:day, text:ta.value, lines:tl.value.split('\n'), photos:photos }); }, text:'儲存' }) ]; },
+    h('button', { class:'primary', onclick:function(){ if (photoBusy(pe)) return; var photos = pe.commit(); close(); mutate('saveDayNotes', { day:day, summary:sm.value.trim(), text:ta.value, lines:tl.value.split('\n'), photos:photos }); }, text:'儲存' }) ]; },
     { onClose:function(){ pe.finish(); } });
 }
 
@@ -1719,7 +1862,7 @@ function tripFields(t){
     members: inp(t.members, 'text', { placeholder:'例：Evelyn, 小明（分帳用，逗號分開）' }) };
 }
 function tripParts(f){
-  return [field('旅程名稱', f.name), h('div', { class:'two' }, field('出發日', f.start), field('天數', f.days), field('人數', f.people)),
+  return [field('旅程名稱', f.name), field('出發日', f.start), h('div', { class:'two' }, field('天數', f.days), field('人數', f.people)),
     h('div', { class:'two' }, field('本國幣別', f.home), field('匯率（1 外幣 = ? 本國幣）', f.rates)), field('成員（分帳用，可不填）', f.members), field('備註（例：去哪些國家）', f.note)];
 }
 function tripRec(f){
@@ -1996,7 +2139,8 @@ function exportText(t){
   var notes = rowsOf('daynotes', t.id).sort(function(a,b){ return num(a.order) - num(b.order); });
   for (var day = 1; day <= num(t.days); day++) {
     L.push(''); L.push('【' + dayLabel(t, day) + '】');
-    notes.filter(function(r){ return num(r.day) === day; }).forEach(function(r){ L.push(r.kind === '文字' ? '📝 ' + r.text : (r.done ? '☑ ' : '☐ ') + r.text); });
+    var sumTxt = daySummary(t, day); if (sumTxt) L.push('📌 ' + sumTxt);
+    notes.filter(function(r){ return num(r.day) === day && r.kind !== '簡介'; }).forEach(function(r){ L.push(r.kind === '文字' ? '📝 ' + r.text : (r.done ? '☑ ' : '☐ ') + r.text); });
     var list = dayEntries(t, day);
     if (!list.length) L.push('（尚未安排）');
     list.forEach(function(r){
@@ -2076,7 +2220,7 @@ var CLAUDE_GUIDE = [
   '  hours(只給地點：營業時間，可多行，例 "週一～五 09:00–17:00\\n週六日 10:00–15:00"), closed(只給地點：公休的星期，例 "一" 或 "一日")',
   '  「交通」會顯示在兩個「地點」中間，代表怎麼從上一個地點移動到下一個地點。',
   '  type 也可以是 "介紹"：顯示為紫色的 Info 格（簡介、小知識），只用 title(標題，可空白) 和 note(內容)，是獨立的一格。',
-  '- daynotes（每天日期下方的注意事項）：day, kind("文字" 或 "待辦"), text, done(true/false), order。每天的「文字」最多一筆。',
+  '- daynotes（每天日期下方的注意事項）：day, kind("文字"、"待辦" 或 "簡介"), text, done(true/false), order。每天的「文字」和「簡介」各最多一筆；「簡介」是一句話概括當天行程（例 "外灘、南京路、晚上看夜景"），會顯示在日期下面和最上面的總覽。',
   '- todos（出發前待辦）：text, due(YYYY-MM-DD), done',
   '- info（住宿、航班、緊急聯絡等）：section, title, content（「地址：」開頭的那行會變成地圖連結）',
   '- bookings（住宿和航班，只要填一次：行程每天自動顯示飯店、出發日自動顯示航班，有金額就自動算進花費，不要再另外加行程卡或花費）：',
@@ -2169,9 +2313,45 @@ function exchangeIn(t){
 /* ===== 啟動 ===== */
 document.addEventListener('visibilitychange', function(){
   if (document.visibilityState !== 'visible' || document.querySelector('.mask')) return;
-  if (S.view === 'trip' && S.tripId) openTrip(S.tripId, true); else if (S.home) loadHome(true);
+  flushQueue().then(function(){ if (S.view === 'trip' && S.tripId) openTrip(S.tripId, true); else if (S.home) loadHome(true); });
 });
-window.addEventListener('online', function(){ if (S.offline) { if (S.view === 'trip') openTrip(S.tripId, true); else loadHome(true); } });
+window.addEventListener('online', function(){ flushQueue().then(function(){ if (S.view === 'trip') openTrip(S.tripId, true); else if (S.offline) loadHome(true); }); });
+
+/* ===== 下拉更新（加到主畫面的 App 才有；Safari 自己就有） ===== */
+(function(){
+  var standalone = window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  if (!standalone && !window.TRIP_FORCE_PTR) return;
+  var y0 = null, dist = 0, bar = null;
+  var show = function(d){
+    if (!bar) { bar = h('div', { class:'ptr' }); document.body.appendChild(bar); }
+    bar.textContent = d > 80 ? '↻ 放開就更新' : '↓ 往下拉更新';
+    bar.style.transform = 'translate(-50%,' + Math.min(d, 110) * 0.6 + 'px)'; bar.style.opacity = Math.min(1, d / 60);
+  };
+  var hide = function(){ if (bar) { bar.style.opacity = 0; bar.style.transform = 'translate(-50%,0)'; } };
+  document.addEventListener('touchstart', function(e){
+    y0 = null;
+    if (window.scrollY > 2 || e.touches.length !== 1 || document.querySelector('.mask') || document.querySelector('.drag-ghost')) return;
+    if (e.target.closest && e.target.closest('.drag,.days,input,textarea,select')) return;
+    y0 = e.touches[0].clientY; dist = 0;
+  }, { passive:true });
+  document.addEventListener('touchmove', function(e){
+    if (y0 === null) return;
+    dist = e.touches[0].clientY - y0;
+    if (dist <= 0 || window.scrollY > 2) { hide(); return; }
+    show(dist);
+  }, { passive:true });
+  document.addEventListener('touchend', function(){
+    if (y0 === null) return;
+    var d = dist; y0 = null; hide();
+    if (d > 80) pullRefresh();
+  });
+})();
+function pullRefresh(){
+  toast('更新中…', 0);
+  return flushQueue().then(function(){
+    return S.view === 'trip' && S.tripId ? openTrip(S.tripId, true) : loadHome(true);
+  }).then(function(){ toast(S.offline ? '📴 沒有網路，顯示的是上次的資料' : '已更新'); });
+}
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function(){});
 
 function start(){
